@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { DeckGL } from "@deck.gl/react";
-import { ScatterplotLayer, LineLayer } from "@deck.gl/layers";
+import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
+import {HeatmapLayer} from "@deck.gl/aggregation-layers";
 import { Map } from "react-map-gl/mapbox";
 import OpacityControls from './OpacityControls';
 import DateRangeSlider from "./DateRangeSlider";
+import { getBearing } from "./utils/functions/getBearing";
+import { hslToRgb } from "./utils/functions/hslToRgb";
 
 const MAPBOX_TOKEN = process.env.REACT_APP_MAPBOX_TOKEN;
 
@@ -17,6 +20,9 @@ export default function MapComponent() {
 
     const [pointSize, setPointSize] = useState(1);
     const [lineWidth, setLineWidth] = useState(1);
+    const [radiusPixels, setRadiusPixels] = useState(30);
+    const [intensity, setIntensity] = useState(1);
+    const [threshold, setThreshold] = useState(0.03);
     const [mapStyle, setMapStyle] = useState("mapbox://styles/mapbox/dark-v11");
     const [data, setData] = useState({ geoData: [], roadsData: [] });
 
@@ -50,7 +56,7 @@ export default function MapComponent() {
     useEffect(() => {
         let allGeoData = [];
         let currentPage = 1;
-        const pageSize = 100000;
+        const pageSize = 500000;
 
         const fetchTimestamps = async () => {
             const response = await fetch('http://localhost:3001/timestamps');
@@ -102,7 +108,20 @@ export default function MapComponent() {
 
     const handleLineWidthChange = (value) => {
         setLineWidth(parseFloat(value));
-    }
+    };
+
+    const handleRadiusChange = (value) => {
+        setRadiusPixels(parseFloat(value));
+    };
+
+    const handleIntensityChange = (value) => {
+        setIntensity(parseFloat(value));
+    };
+
+    const handleThresholdChange = (value) => {
+        setThreshold(parseFloat(value));
+    };
+
     const dotSize = Math.max(pointSize, (pointSize * 10000) / Math.pow(2, viewState.zoom));
     const MAX_DISTANCE = 0.0005;
     const MAX_TIME = 1000000;
@@ -115,38 +134,6 @@ export default function MapComponent() {
 
         return maxOutput - ((logValue - logMin) / (logMax - logMin)) * (maxOutput - minOutput);
     };
-
-    function getBearing(from, to) {
-        const toRadians = deg => deg * Math.PI / 180;
-        const toDegrees = rad => rad * 180 / Math.PI;
-
-        const lat1 = toRadians(from[0]);
-        const lon1 = toRadians(from[1]);
-        const lat2 = toRadians(to[0]);
-        const lon2 = toRadians(to[1]);
-
-        const dLon = lon2 - lon1;
-
-        const y = Math.sin(dLon) * Math.cos(lat2);
-        const x = Math.cos(lat1) * Math.sin(lat2) -
-            Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-
-        let brng = Math.atan2(y, x);
-        brng = toDegrees(brng);
-        return (brng + 360) % 360; // normalize to 0-360
-    }
-
-    function hslToRgb(h, s, l) {
-        s /= 100;
-        l /= 100;
-
-        const k = n => (n + h / 30) % 12;
-        const a = s * Math.min(l, 1 - l);
-        const f = n =>
-            Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))));
-
-        return [f(0), f(8), f(4)];
-    }
 
     const lines = useMemo(() => {
         if (!data?.geoData || data.geoData.length < 2) return [];
@@ -204,10 +191,17 @@ export default function MapComponent() {
         });
     }, [lines, lineWidth, opacities.lines]);
 
+    const filteredPoints = useMemo(() => {
+        return data.geoData.filter(d => {
+            const t = new Date(d.timestamp).getTime();
+            return t >= dateFilter[0] && t <= dateFilter[1];
+        });
+    }, [data.geoData, dateFilter]);
+
     const scatterLayer = useMemo(() => {
         return new ScatterplotLayer({
             id: "scatterplot-layer",
-            data: data.geoData,
+            data: filteredPoints,
             getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
             getRadius: dotSize,
             getFillColor: (d) => {
@@ -229,7 +223,24 @@ export default function MapComponent() {
             },
             // onHover: updateTooltip,
         });
-    }, [data.geoData, dotSize, opacities.points]);
+    }, [filteredPoints, dotSize, opacities.points]);
+
+    const heatLayer = useMemo(() => {
+        return new HeatmapLayer({
+            id: "heatmap-layer",
+            data: filteredPoints,
+            getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
+            getWeight: 1,
+            radiusPixels,
+            intensity,
+            threshold,
+            updateTriggers: {
+                radiusPixels: opacities.radius,
+                intensity: opacities.intensity,
+                threshold: opacities.threshold
+            }
+        })
+    }, [filteredPoints, radiusPixels, intensity, threshold]);
 
     // const tooltip = document.createElement('div');
     // tooltip.style.position = 'absolute';
@@ -257,7 +268,7 @@ export default function MapComponent() {
             <DeckGL
                 viewState={viewState}
                 controller={true}
-                layers={[lineLayer, scatterLayer]}
+                layers={[lineLayer, scatterLayer, heatLayer]}
                 onViewStateChange={({ viewState }) => setViewState(viewState)}
                 getTooltip={getTooltip}
                 style={{ width: '100%', height: '100%' }}
@@ -302,6 +313,12 @@ export default function MapComponent() {
                         handleLineWidthChange={handleLineWidthChange}
                         pointSize={pointSize}
                         handlePointSizeChange={handlePointSizeChange}
+                        radius={radiusPixels}
+                        handleRadiusChange={handleRadiusChange}
+                        intensity={intensity}
+                        handleIntensityChange={handleIntensityChange}
+                        threshold={threshold}
+                        handleThresholdChange={handleThresholdChange}
                     />
                 </div>
             </div>

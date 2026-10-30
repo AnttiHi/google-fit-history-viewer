@@ -6,7 +6,7 @@ const MAP_STYLES = {
     Satellite: "mapbox://styles/mapbox/satellite-v9",
 };
 
-export default function OpacityControls({ map, opacities, setOpacities, mapStyle, setMapStyle, pointSize, handlePointSizeChange, lineWidth, handleLineWidthChange }) {
+export default function OpacityControls({ map, opacities, setOpacities, mapStyle, setMapStyle, pointSize, handlePointSizeChange, lineWidth, handleLineWidthChange, radius, handleRadiusChange, intensity, handleIntensityChange, threshold, handleThresholdChange }) {
     const panelRef = useRef(null);
 
     const handleChange = (layer, value) => {
@@ -123,6 +123,39 @@ export default function OpacityControls({ map, opacities, setOpacities, mapStyle
                     step="0.2"
                     value={pointSize}
                     onChange={(e) => handlePointSizeChange(e.target.value)}
+                />
+            </div>
+            <div>
+                <label>Heatmap Radius: </label>
+                <input
+                    type="range"
+                    min="1"
+                    max="50"
+                    step="1"
+                    value={radius}
+                    onChange={(e) => handleRadiusChange(e.target.value)}
+                />
+            </div>
+            <div>
+                <label>Heatmap Intensity: </label>
+                <input
+                    type="range"
+                    min="0"
+                    max="5"
+                    step="0.1"
+                    value={intensity}
+                    onChange={(e) => handleIntensityChange(e.target.value)}
+                />
+            </div>
+            <div>
+                <label>Heatmap Threshold: </label>
+                <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={threshold}
+                    onChange={(e) => handleThresholdChange(e.target.value)}
                 />
             </div>
             <div style={{ marginTop: "1rem" }}>
