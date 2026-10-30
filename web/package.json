@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "@deck.gl/layers": "^9.1.7",
+    "@deck.gl/aggregation-layers": "^9.1.7",
     "@deck.gl/react": "^9.1.7",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",

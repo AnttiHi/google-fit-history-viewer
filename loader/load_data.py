@@ -86,8 +86,7 @@ for filename in activity_files:
     ):
         continue
 
-    file_path = os.path.join("Activities", filename)
-    with open(file_path, "r") as f:
+    with open(filename, "r") as f:
         xml_data = f.read()
 
     namespace = {"": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"}
@@ -119,8 +118,8 @@ for filename in activity_files:
                     timestamp = child.text
                 if lat is not None and lng is not None and timestamp != prev_timestamp:
                     cur.execute(
-                        "INSERT INTO locations (geom, timestamp, type) VALUES (ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s, %s);",
-                        (lat, lng, timestamp, item_type),
+                        "INSERT INTO locations (geom, timestamp, type, activity_id) VALUES (ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s, %s, %s);",
+                        (lat, lng, timestamp, item_type, activity_id),
                     )
                     print("\rLocations written: %s" % (added), end="")
                     added += 1
