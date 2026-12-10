@@ -7,6 +7,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
 import LoadingDialog from "./LoadingDialog";
+import SettingsMenu from "./SettingsMenu";
 import usePersistentState from "./usePersistentState";
 import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
 import { dateRangeToTimes, toLocalDate } from "./utils/functions/dates";
@@ -22,6 +23,9 @@ const DEFAULT_LAYERS = {
     heatmap: { visible: false, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
 };
 const DEFAULT_OPEN_MENUS = { dates: true };
+const DEFAULT_SETTINGS = { useLocationHistory: false };
+const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
+const API_URL = "http://localhost:3001";
 const DEFAULT_DATE_RANGE = { from: "", to: "" };
 const NO_ENTRIES = {};
 const NO_ACTIVITIES = [];
@@ -34,6 +38,11 @@ export default function MapComponent() {
     const [hiddenActivities, setHiddenActivities] = usePersistentState("hiddenActivities", NO_ACTIVITIES);
     const [activityColors, setActivityColors] = usePersistentState("activityColors", NO_ENTRIES);
     const [openMenus, setOpenMenus] = usePersistentState("openMenus.v2", DEFAULT_OPEN_MENUS);
+    const [settings, setSettings] = usePersistentState("settings", DEFAULT_SETTINGS);
+    const updateSettings = useCallback((changes) => {
+        setSettings((prev) => ({ ...prev, ...changes }));
+    }, [setSettings]);
+    const dataSource = settings.useLocationHistory ? "location_history" : "activity";
 
     const [dateLimits, setDateLimits] = useState({ min: "", max: "" });
     const [activities, setActivities] = useState(null);
@@ -64,7 +73,7 @@ export default function MapComponent() {
         if (mapInstance) mapInstance.getCanvas().style.opacity = mapOpacity / 100;
     }, [mapInstance, mapOpacity]);
     const [data, setData] = useState({ geoData: [], roadsData: [] });
-    const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: null, status: "loading" });
+    const [loadProgress, setLoadProgress] = useState(INITIAL_LOAD_PROGRESS);
 
     const [viewState, setViewState] = useState({
         longitude: 25.5,
@@ -75,13 +84,30 @@ export default function MapComponent() {
     });
 
     useEffect(() => {
+        // Switching source cancels a load still running for the old one.
+        const controller = new AbortController();
+        const { signal } = controller;
+
         let allGeoData = [];
         let currentPage = 1;
         const pageSize = 500000;
 
+        setData((prev) => ({ ...prev, geoData: [] }));
+        setLoadProgress(INITIAL_LOAD_PROGRESS);
+        setDateLimits({ min: "", max: "" });
+        setActivities(null);
+
+        const fetchJson = async (path, params = {}) => {
+            const query = new URLSearchParams({ ...params, source: dataSource });
+            const response = await fetch(`${API_URL}${path}?${query}`, { signal });
+            if (!response.ok) throw new Error(`Request to ${path} failed: ${response.status}`);
+            const body = await response.json();
+            signal.throwIfAborted();
+            return body;
+        };
+
         const fetchTimestamps = async () => {
-            const response = await fetch('http://localhost:3001/timestamps');
-            const timestampData = await response.json();
+            const timestampData = await fetchJson("/timestamps");
 
             if (!timestampData?.first_timestamp || !timestampData?.last_timestamp) return;
 
@@ -92,24 +118,17 @@ export default function MapComponent() {
         };
 
         const fetchActivities = async () => {
-            const response = await fetch('http://localhost:3001/locations/types');
-            if (!response.ok) throw new Error(`Activity type request failed: ${response.status}`);
-
-            setActivities(await response.json());
+            setActivities(await fetchJson("/locations/types"));
         };
 
         const fetchTotal = async () => {
-            const response = await fetch('http://localhost:3001/locations/count');
-            if (!response.ok) throw new Error(`Point count request failed: ${response.status}`);
-            const { count } = await response.json();
+            const { count } = await fetchJson("/locations/count");
 
             setLoadProgress((prev) => ({ ...prev, total: count }));
         };
 
         const fetchPage = async (page) => {
-            const response = await fetch(`http://localhost:3001/locations?page=${page}&limit=${pageSize}`);
-            if (!response.ok) throw new Error(`Location request failed: ${response.status}`);
-            const pageData = await response.json();
+            const pageData = await fetchJson("/locations", { page, limit: pageSize });
 
             const enrichedData = pageData.map(d => ({
                 ...d,
@@ -129,19 +148,24 @@ export default function MapComponent() {
             console.log("page: ", page);
             if (!finished) await fetchPage(page + 1);
         };
-        fetchTimestamps().catch((err) => console.warn(err));
-        fetchActivities().catch((err) => {
+        const ignoreCancelled = (handler) => (err) => {
+            if (!signal.aborted) handler(err);
+        };
+
+        fetchTimestamps().catch(ignoreCancelled((err) => console.warn(err)));
+        fetchActivities().catch(ignoreCancelled((err) => {
             console.warn(err);
             setActivities([]);
-        });
+        }));
         // The total only completes the dialog, so the points still load without it.
-        fetchTotal().catch((err) => console.warn(err));
-        fetchPage(currentPage).catch((err) => {
+        fetchTotal().catch(ignoreCancelled((err) => console.warn(err)));
+        fetchPage(currentPage).catch(ignoreCancelled((err) => {
             console.error(err);
             setLoadProgress((prev) => ({ ...prev, status: "failed" }));
-        });
+        }));
 
-    }, []);
+        return () => controller.abort();
+    }, [dataSource]);
 
     const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
     const MAX_DISTANCE = 0.0005;
@@ -315,6 +339,7 @@ export default function MapComponent() {
                     failed={loadProgress.status === "failed"}
                 />
             )}
+            <SettingsMenu settings={settings} onChange={updateSettings} />
             <LayerControls
                 layers={layers}
                 onChange={updateLayer}

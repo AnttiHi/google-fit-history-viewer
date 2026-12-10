@@ -24,4 +24,4 @@ Points are stored in the same table with a `source` that follows from the file f
 - `activity`: `.tcx`, `.gpx`, `.fit` and `.kml` files
 - `location_history`: `.json` files, which hold lower accuracy location data from a phone
 
-The map shows `activity` points only. The API returns those by default, and `/locations`, `/locations/count`, `/locations/types` and `/timestamps` accept `?source=location_history` for the rest.
+The map shows `activity` points by default. To show `location_history` points instead, open the settings icon and turn on "Location history". The API returns `activity` points by default, and `/locations`, `/locations/count`, `/locations/types` and `/timestamps` accept `?source=location_history` for the rest.

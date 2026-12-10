@@ -1,0 +1,66 @@
+.settings {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 1000;
+    color: #fff;
+    font-size: 14px;
+    text-align: left;
+    user-select: none;
+}
+
+.settings__button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 20, 26, 0.42);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: inherit;
+    cursor: pointer;
+}
+
+.settings__button:hover {
+    background: rgba(18, 20, 26, 0.65);
+}
+
+.settings__button:focus-visible {
+    outline: 2px solid #7db4ff;
+    outline-offset: 1px;
+}
+
+.settings__panel {
+    width: 240px;
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 20, 26, 0.42);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+.settings__title {
+    margin-bottom: 10px;
+    font-weight: 500;
+}
+
+.settings__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.settings__hint {
+    margin-top: 2px;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 11px;
+}
