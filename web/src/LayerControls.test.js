@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LayerControls from './LayerControls';
@@ -9,8 +10,36 @@ const layers = {
     heatmap: { visible: true, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
 };
 
+function Controls({ onChange = () => {} }) {
+    const [openMenus, setOpenMenus] = useState({});
+    return (
+        <LayerControls
+            layers={layers}
+            onChange={onChange}
+            openMenus={openMenus}
+            onToggleMenu={(id) => setOpenMenus((prev) => ({ ...prev, [id]: !prev[id] }))}
+        />
+    );
+}
+
+test('lists the layers in order between the other menus', () => {
+    render(
+        <LayerControls
+            layers={layers}
+            onChange={() => {}}
+            openMenus={{}}
+            onToggleMenu={() => {}}
+            before={<button>Dates</button>}
+            after={<button>Activities</button>}
+        />
+    );
+
+    const names = screen.getAllByRole('button').map((button) => button.textContent.replace(/(Off|\d+%)$/, ""));
+    expect(names).toEqual(['Dates', 'Map', 'Points', 'Lines', 'Heatmap', 'Activities']);
+});
+
 test('shows a menu with an on/off switch for each layer', () => {
-    render(<LayerControls layers={layers} onChange={() => {}} />);
+    render(<Controls />);
 
     expect(screen.getByRole('switch', { name: 'Show Map' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Show Lines' })).toBeChecked();
@@ -20,7 +49,7 @@ test('shows a menu with an on/off switch for each layer', () => {
 
 test('reports a layer being switched without expanding its menu', () => {
     const onChange = jest.fn();
-    render(<LayerControls layers={layers} onChange={onChange} />);
+    render(<Controls onChange={onChange} />);
 
     userEvent.click(screen.getByRole('switch', { name: 'Show Points' }));
 
@@ -29,7 +58,7 @@ test('reports a layer being switched without expanding its menu', () => {
 });
 
 test('expands only the menu that was clicked', () => {
-    render(<LayerControls layers={layers} onChange={() => {}} />);
+    render(<Controls />);
 
     userEvent.click(screen.getByRole('button', { name: /Heatmap/ }));
 

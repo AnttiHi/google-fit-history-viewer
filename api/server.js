@@ -71,6 +71,26 @@ app.get("/locations/count", async (req, res) => {
     }
 });
 
+app.get("/locations/types", async (req, res) => {
+    try {
+        const { source = DEFAULT_SOURCE } = req.query;
+        if (!SOURCES.includes(source)) {
+            return res.status(400).json({ error: `source must be one of: ${SOURCES.join(", ")}` });
+        }
+        const result = await pool.query(`
+            SELECT COALESCE(type, 'Other') AS type, COUNT(*)::int AS count
+            FROM locations
+            WHERE source = $1
+            GROUP BY 1
+            ORDER BY count DESC, type ASC
+        `, [source]);
+        res.json(result.rows);
+    } catch (err) {
+        console.error("Database query error:", err);
+        res.status(500).json({ error: "Internal Server Error" });
+    }
+});
+
 // Endpoint to get points within a bounding box
 app.get("/locations", async (req, res) => {
     try {

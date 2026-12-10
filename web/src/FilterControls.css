@@ -1,0 +1,119 @@
+.layer-control input[type="date"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 4px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    color-scheme: dark;
+    font: inherit;
+}
+
+.filter-links {
+    display: flex;
+    gap: 12px;
+}
+
+.filter-link {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #9cc4ff;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.filter-link:hover {
+    color: #fff;
+}
+
+.activity-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.activity__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.activity__swatch {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.activity__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.activity__name--off {
+    opacity: 0.55;
+}
+
+.activity__count {
+    margin-left: auto;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.activity__swatch:focus-visible,
+.color-wheel__disc:focus-visible,
+.filter-link:focus-visible {
+    outline: 2px solid #7db4ff;
+    outline-offset: 2px;
+}
+
+.color-wheel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 0 4px;
+}
+
+.color-wheel__disc {
+    position: relative;
+    align-self: center;
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    background:
+        radial-gradient(closest-side, #fff, rgba(255, 255, 255, 0)),
+        conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.color-wheel__shade {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: #000;
+    pointer-events: none;
+}
+
+.color-wheel__marker {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 2px #000;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}

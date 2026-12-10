@@ -5,7 +5,7 @@
     z-index: 1000;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 28px;
     width: 240px;
     max-height: calc(100vh - 20px);
     overflow-y: auto;
@@ -14,6 +14,13 @@
     font-size: 14px;
     text-align: left;
     user-select: none;
+}
+
+.layer-controls__group {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 6px;
 }
 
 .layer-menu {

@@ -5,30 +5,57 @@ import {HeatmapLayer} from "@deck.gl/aggregation-layers";
 import { Map } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 import LayerControls from './LayerControls';
-import DateRangeSlider from "./DateRangeSlider";
+import { ActivityMenu, DateMenu } from "./FilterControls";
 import LoadingDialog from "./LoadingDialog";
+import usePersistentState from "./usePersistentState";
+import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
+import { dateRangeToTimes, toLocalDate } from "./utils/functions/dates";
 import { getBearing } from "./utils/functions/getBearing";
 import { hslToRgb } from "./utils/functions/hslToRgb";
 
 const MAPBOX_TOKEN = process.env.REACT_APP_MAPBOX_TOKEN;
 
-export default function MapComponent() {
-    const [startDate, setStartDate] = useState(new Date(1000000000000));
-    const [endDate, setEndDate] = useState(new Date());
-    const dateFilterStart = startDate.getTime();
-    const dateFilterEnd = endDate.getTime();
-    const [dateFilter, setDateFilter] = useState([dateFilterStart, dateFilterEnd]);
-    const [sliderValue, setSliderValue] = useState([startDate.getTime(), endDate.getTime()]);
+const DEFAULT_LAYERS = {
+    map: { visible: true, opacity: 100, style: "mapbox://styles/mapbox/dark-v11" },
+    points: { visible: true, opacity: 50, size: 1 },
+    lines: { visible: false, opacity: 20, width: 1 },
+    heatmap: { visible: false, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
+};
+const DEFAULT_OPEN_MENUS = { dates: true };
+const DEFAULT_DATE_RANGE = { from: "", to: "" };
+const NO_ENTRIES = {};
+const NO_ACTIVITIES = [];
 
-    const [layers, setLayers] = useState({
-        map: { visible: true, opacity: 100, style: "mapbox://styles/mapbox/dark-v11" },
-        lines: { visible: true, opacity: 20, width: 1 },
-        points: { visible: false, opacity: 50, size: 1 },
-        heatmap: { visible: true, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
-    });
+const activityOf = (point) => point.type || "Other";
+
+export default function MapComponent() {
+    const [layers, setLayers] = usePersistentState("layers.v2", DEFAULT_LAYERS);
+    const [dateRange, setDateRange] = usePersistentState("dateRange", DEFAULT_DATE_RANGE);
+    const [hiddenActivities, setHiddenActivities] = usePersistentState("hiddenActivities", NO_ACTIVITIES);
+    const [activityColors, setActivityColors] = usePersistentState("activityColors", NO_ENTRIES);
+    const [openMenus, setOpenMenus] = usePersistentState("openMenus.v2", DEFAULT_OPEN_MENUS);
+
+    const [dateLimits, setDateLimits] = useState({ min: "", max: "" });
+    const [activities, setActivities] = useState(null);
+
+    const dateFilter = useMemo(() => dateRangeToTimes(dateRange), [dateRange]);
+    const hiddenSet = useMemo(() => new Set(hiddenActivities), [hiddenActivities]);
+
+    // Only the changed fields are passed, since a delayed date commit can hold an old range.
+    const updateDateRange = useCallback((changes) => {
+        setDateRange((prev) => (
+            Object.keys(changes).every((key) => prev[key] === changes[key]) ? prev : { ...prev, ...changes }
+        ));
+    }, [setDateRange]);
+    const toggleMenu = useCallback((id) => {
+        setOpenMenus((prev) => ({ ...prev, [id]: !prev[id] }));
+    }, [setOpenMenus]);
+    const updateActivityColor = useCallback((type, color) => {
+        setActivityColors((prev) => ({ ...prev, [type]: color }));
+    }, [setActivityColors]);
     const updateLayer = useCallback((id, changes) => {
         setLayers((prev) => ({ ...prev, [id]: { ...prev[id], ...changes } }));
-    }, []);
+    }, [setLayers]);
 
     // DeckGL overrides the style prop of its Map child, so opacity is set on the canvas.
     const [mapInstance, setMapInstance] = useState(null);
@@ -58,8 +85,17 @@ export default function MapComponent() {
 
             if (!timestampData?.first_timestamp || !timestampData?.last_timestamp) return;
 
-            setStartDate(new Date(timestampData.first_timestamp));
-            setEndDate(new Date(timestampData.last_timestamp));
+            setDateLimits({
+                min: toLocalDate(timestampData.first_timestamp),
+                max: toLocalDate(timestampData.last_timestamp),
+            });
+        };
+
+        const fetchActivities = async () => {
+            const response = await fetch('http://localhost:3001/locations/types');
+            if (!response.ok) throw new Error(`Activity type request failed: ${response.status}`);
+
+            setActivities(await response.json());
         };
 
         const fetchTotal = async () => {
@@ -77,6 +113,7 @@ export default function MapComponent() {
 
             const enrichedData = pageData.map(d => ({
                 ...d,
+                time: new Date(d.timestamp).getTime(),
                 message: new Date(d.timestamp).toLocaleString()
             }))
 
@@ -93,6 +130,10 @@ export default function MapComponent() {
             if (!finished) await fetchPage(page + 1);
         };
         fetchTimestamps().catch((err) => console.warn(err));
+        fetchActivities().catch((err) => {
+            console.warn(err);
+            setActivities([]);
+        });
         // The total only completes the dialog, so the points still load without it.
         fetchTotal().catch((err) => console.warn(err));
         fetchPage(currentPage).catch((err) => {
@@ -101,18 +142,6 @@ export default function MapComponent() {
         });
 
     }, []);
-
-    useEffect(() => {
-        if (!startDate || !endDate) return;
-
-        const range = [
-            startDate.getTime(),
-            endDate.getTime(),
-        ];
-
-        setSliderValue(range);
-        setDateFilter(range);
-    }, [startDate, endDate]);
 
     const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
     const MAX_DISTANCE = 0.0005;
@@ -135,21 +164,22 @@ export default function MapComponent() {
         const lineSegments = [];
 
         for (let i = 0; i < data.geoData.length - 1; i++) {
-            const p1 = data.geoData[i].geojson.coordinates;
-            const p2 = data.geoData[i + 1].geojson.coordinates;
+            const current = data.geoData[i];
+            const next = data.geoData[i + 1];
+            if (hiddenSet.has(activityOf(current)) || hiddenSet.has(activityOf(next))) continue;
+
+            const p1 = current.geojson.coordinates;
+            const p2 = next.geojson.coordinates;
 
             const dist = Math.sqrt(Math.pow(p2[0] - p1[0], 2) + Math.pow(p2[1] - p1[1], 2));
-            const timeDifference =
-                new Date(data.geoData[i + 1].timestamp).getTime() -
-                new Date(data.geoData[i].timestamp).getTime();
+            const timeDifference = next.time - current.time;
 
-            const currentTimestamp = new Date(data.geoData[i].timestamp).getTime();
             if (
                 timeDifference > 0 &&
                 timeDifference < MAX_TIME &&
                 dist < MAX_DISTANCE &&
-                currentTimestamp >= dateFilter[0] &&
-                currentTimestamp <= dateFilter[1]
+                current.time >= dateFilter[0] &&
+                current.time <= dateFilter[1]
             ) {
                 lineSegments.push({
                     sourcePosition: [p1[1], p1[0]],
@@ -162,7 +192,7 @@ export default function MapComponent() {
         }
 
         return lineSegments;
-    }, [data.geoData, dateFilter, linesVisible]);
+    }, [data.geoData, dateFilter, hiddenSet, linesVisible]);
 
     const { opacity: lineOpacity, width: lineWidth } = layers.lines;
     const lineLayer = useMemo(() => {
@@ -193,38 +223,35 @@ export default function MapComponent() {
     const filteredPoints = useMemo(() => {
         if (!pointsNeeded) return [];
 
-        return data.geoData.filter(d => {
-            const t = new Date(d.timestamp).getTime();
-            return t >= dateFilter[0] && t <= dateFilter[1];
-        });
-    }, [data.geoData, dateFilter, pointsNeeded]);
+        return data.geoData.filter(d =>
+            d.time >= dateFilter[0] && d.time <= dateFilter[1] && !hiddenSet.has(activityOf(d))
+        );
+    }, [data.geoData, dateFilter, hiddenSet, pointsNeeded]);
 
     const pointOpacity = layers.points.opacity;
     const scatterLayer = useMemo(() => {
         if (!pointsVisible) return null;
+
+        const rgbByType = {};
+        const rgbOf = (type) => {
+            if (!rgbByType[type]) rgbByType[type] = hexToRgb(activityColors[type] || defaultActivityColor(type));
+            return rgbByType[type];
+        };
 
         return new ScatterplotLayer({
             id: "scatterplot-layer",
             data: filteredPoints,
             getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
             getRadius: dotSize,
-            getFillColor: (d) => {
-                const t = d.type || 0;
-                if (t === "Walking") {
-                    return [222, 111, 50];
-                } else if (t === "Running") {
-                    return [40, 90, 244]
-                } else if (t === "Biking") {
-                    return [150, 70, 222];
-                } else {
-                    return [200, 255, 120];
-                }
-            },
+            getFillColor: (d) => rgbOf(activityOf(d)),
             opacity: pointOpacity / 100,
             pickable: true,
+            updateTriggers: {
+                getFillColor: activityColors,
+            },
             // onHover: updateTooltip,
         });
-    }, [filteredPoints, dotSize, pointOpacity, pointsVisible]);
+    }, [filteredPoints, dotSize, pointOpacity, pointsVisible, activityColors]);
 
     const { opacity: heatmapOpacity, radius: radiusPixels, intensity, threshold } = layers.heatmap;
     const heatLayer = useMemo(() => {
@@ -288,32 +315,32 @@ export default function MapComponent() {
                     failed={loadProgress.status === "failed"}
                 />
             )}
-            <div
-                style={{
-                    position: 'absolute',
-                    top: 10,
-                    left: 0,
-                    right: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    paddingLeft: 10,
-                    paddingRight: 10,
-                    pointerEvents: 'none',
-                }}
-            >
-                <div style={{ flex: 1, pointerEvents: 'auto' }}>
-                    <DateRangeSlider
-                        sliderValue={sliderValue}
-                        setSliderValue={setSliderValue}
-                        setDateFilter={setDateFilter}
-                        minDate={startDate.getTime()}
-                        maxDate={endDate.getTime()}
+            <LayerControls
+                layers={layers}
+                onChange={updateLayer}
+                openMenus={openMenus}
+                onToggleMenu={toggleMenu}
+                before={
+                    <DateMenu
+                        dateRange={dateRange}
+                        limits={dateLimits}
+                        onChange={updateDateRange}
+                        open={Boolean(openMenus.dates)}
+                        onToggle={toggleMenu}
                     />
-                </div>
-                <div style={{ marginLeft: 10, pointerEvents: 'auto' }}>
-                    <LayerControls layers={layers} onChange={updateLayer} />
-                </div>
-            </div>
+                }
+                after={
+                    <ActivityMenu
+                        activities={activities}
+                        hidden={hiddenActivities}
+                        colors={activityColors}
+                        onHiddenChange={setHiddenActivities}
+                        onColorChange={updateActivityColor}
+                        open={Boolean(openMenus.activities)}
+                        onToggle={toggleMenu}
+                    />
+                }
+            />
         </div>
     );
 }
