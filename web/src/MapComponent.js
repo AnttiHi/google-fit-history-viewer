@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState, useMemo } from "react";
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
 import {HeatmapLayer} from "@deck.gl/aggregation-layers";
 import { Map } from "react-map-gl/mapbox";
-import OpacityControls from './OpacityControls';
+import "mapbox-gl/dist/mapbox-gl.css";
+import LayerControls from './LayerControls';
 import DateRangeSlider from "./DateRangeSlider";
 import { getBearing } from "./utils/functions/getBearing";
 import { hslToRgb } from "./utils/functions/hslToRgb";
@@ -18,12 +19,22 @@ export default function MapComponent() {
     const [dateFilter, setDateFilter] = useState([dateFilterStart, dateFilterEnd]);
     const [sliderValue, setSliderValue] = useState([startDate.getTime(), endDate.getTime()]);
 
-    const [pointSize, setPointSize] = useState(1);
-    const [lineWidth, setLineWidth] = useState(1);
-    const [radiusPixels, setRadiusPixels] = useState(30);
-    const [intensity, setIntensity] = useState(1);
-    const [threshold, setThreshold] = useState(0.03);
-    const [mapStyle, setMapStyle] = useState("mapbox://styles/mapbox/dark-v11");
+    const [layers, setLayers] = useState({
+        map: { visible: true, opacity: 100, style: "mapbox://styles/mapbox/dark-v11" },
+        lines: { visible: true, opacity: 20, width: 1 },
+        points: { visible: false, opacity: 50, size: 1 },
+        heatmap: { visible: true, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
+    });
+    const updateLayer = useCallback((id, changes) => {
+        setLayers((prev) => ({ ...prev, [id]: { ...prev[id], ...changes } }));
+    }, []);
+
+    // DeckGL overrides the style prop of its Map child, so opacity is set on the canvas.
+    const [mapInstance, setMapInstance] = useState(null);
+    const mapOpacity = layers.map.opacity;
+    useEffect(() => {
+        if (mapInstance) mapInstance.getCanvas().style.opacity = mapOpacity / 100;
+    }, [mapInstance, mapOpacity]);
     const [data, setData] = useState({ geoData: [], roadsData: [] });
 
     const [viewState, setViewState] = useState({
@@ -33,25 +44,6 @@ export default function MapComponent() {
         pitch: 0,
         bearing: 0,
     });
-    const [opacities, setOpacities] = useState({
-        map: 1,
-        points: 0,
-        lines: 20
-    });
-
-    const mapRef = useRef();
-    useEffect(() => {
-        if (!mapRef.current) return;
-
-        const map = mapRef.current;
-
-        try {
-            map.setPaintProperty('background', 'background-color', `rgba(0, 0, 0, ${opacities.map / 100})`);
-            map.setPaintProperty('satellite', 'raster-opacity', opacities.map / 100);
-        } catch (err) {
-            console.warn("Error setting Mapbox opacity:", err);
-        }
-    }, [opacities.map]);
 
     useEffect(() => {
         let allGeoData = [];
@@ -102,27 +94,7 @@ export default function MapComponent() {
         setDateFilter(range);
     }, [startDate, endDate]);
 
-    const handlePointSizeChange = (value) => {
-        setPointSize(parseFloat(value));
-    };
-
-    const handleLineWidthChange = (value) => {
-        setLineWidth(parseFloat(value));
-    };
-
-    const handleRadiusChange = (value) => {
-        setRadiusPixels(parseFloat(value));
-    };
-
-    const handleIntensityChange = (value) => {
-        setIntensity(parseFloat(value));
-    };
-
-    const handleThresholdChange = (value) => {
-        setThreshold(parseFloat(value));
-    };
-
-    const dotSize = Math.max(pointSize, (pointSize * 10000) / Math.pow(2, viewState.zoom));
+    const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
     const MAX_DISTANCE = 0.0005;
     const MAX_TIME = 1000000;
     const remapValue = (value, minInput, maxInput, minOutput, maxOutput) => {
@@ -135,8 +107,10 @@ export default function MapComponent() {
         return maxOutput - ((logValue - logMin) / (logMax - logMin)) * (maxOutput - minOutput);
     };
 
+    // A layer that is off is left out of the deck entirely, so it costs no drawing or aggregation.
+    const linesVisible = layers.lines.visible;
     const lines = useMemo(() => {
-        if (!data?.geoData || data.geoData.length < 2) return [];
+        if (!linesVisible || !data?.geoData || data.geoData.length < 2) return [];
 
         const lineSegments = [];
 
@@ -168,9 +142,12 @@ export default function MapComponent() {
         }
 
         return lineSegments;
-    }, [data.geoData, dateFilter]);
+    }, [data.geoData, dateFilter, linesVisible]);
 
+    const { opacity: lineOpacity, width: lineWidth } = layers.lines;
     const lineLayer = useMemo(() => {
+        if (!linesVisible) return null;
+
         return new LineLayer({
             id: "line-layer",
             data: lines,
@@ -181,24 +158,31 @@ export default function MapComponent() {
                 const hue = degrees % 360;
                 return hslToRgb(hue, 40, 50);
             },
-            opacity: opacities.lines / 100,
+            opacity: lineOpacity / 100,
             getWidth: (d) => remapValue(d.dist, 0.001, 0.1, 10, lineWidth),
             pickable: false,
             updateTriggers: {
                 getWidth: lineWidth,
-                opacity: opacities.lines,
             },
         });
-    }, [lines, lineWidth, opacities.lines]);
+    }, [lines, lineWidth, lineOpacity, linesVisible]);
 
+    const pointsVisible = layers.points.visible;
+    const heatmapVisible = layers.heatmap.visible;
+    const pointsNeeded = pointsVisible || heatmapVisible;
     const filteredPoints = useMemo(() => {
+        if (!pointsNeeded) return [];
+
         return data.geoData.filter(d => {
             const t = new Date(d.timestamp).getTime();
             return t >= dateFilter[0] && t <= dateFilter[1];
         });
-    }, [data.geoData, dateFilter]);
+    }, [data.geoData, dateFilter, pointsNeeded]);
 
+    const pointOpacity = layers.points.opacity;
     const scatterLayer = useMemo(() => {
+        if (!pointsVisible) return null;
+
         return new ScatterplotLayer({
             id: "scatterplot-layer",
             data: filteredPoints,
@@ -216,16 +200,16 @@ export default function MapComponent() {
                     return [200, 255, 120];
                 }
             },
-            opacity: opacities.points / 100,
+            opacity: pointOpacity / 100,
             pickable: true,
-            updateTriggers: {
-                opacity: opacities.points
-            },
             // onHover: updateTooltip,
         });
-    }, [filteredPoints, dotSize, opacities.points]);
+    }, [filteredPoints, dotSize, pointOpacity, pointsVisible]);
 
+    const { opacity: heatmapOpacity, radius: radiusPixels, intensity, threshold } = layers.heatmap;
     const heatLayer = useMemo(() => {
+        if (!heatmapVisible) return null;
+
         return new HeatmapLayer({
             id: "heatmap-layer",
             data: filteredPoints,
@@ -234,13 +218,9 @@ export default function MapComponent() {
             radiusPixels,
             intensity,
             threshold,
-            updateTriggers: {
-                radiusPixels: opacities.radius,
-                intensity: opacities.intensity,
-                threshold: opacities.threshold
-            }
+            opacity: heatmapOpacity / 100,
         })
-    }, [filteredPoints, radiusPixels, intensity, threshold]);
+    }, [filteredPoints, radiusPixels, intensity, threshold, heatmapOpacity, heatmapVisible]);
 
     // const tooltip = document.createElement('div');
     // tooltip.style.position = 'absolute';
@@ -273,12 +253,13 @@ export default function MapComponent() {
                 getTooltip={getTooltip}
                 style={{ width: '100%', height: '100%' }}
             >
-                <Map
-                    mapboxAccessToken={MAPBOX_TOKEN}
-                    mapStyle={mapStyle}
-                    ref={mapRef}
-                    onLoad={(e) => (mapRef.current = e.target)}
-                />
+                {layers.map.visible && (
+                    <Map
+                        mapboxAccessToken={MAPBOX_TOKEN}
+                        mapStyle={layers.map.style}
+                        ref={setMapInstance}
+                    />
+                )}
             </DeckGL>
             <div
                 style={{
@@ -303,23 +284,7 @@ export default function MapComponent() {
                     />
                 </div>
                 <div style={{ marginLeft: 10, pointerEvents: 'auto' }}>
-                    <OpacityControls
-                        map={mapRef.current}
-                        opacities={opacities}
-                        setOpacities={setOpacities}
-                        mapStyle={mapStyle}
-                        setMapStyle={setMapStyle}
-                        lineWidth={lineWidth}
-                        handleLineWidthChange={handleLineWidthChange}
-                        pointSize={pointSize}
-                        handlePointSizeChange={handlePointSizeChange}
-                        radius={radiusPixels}
-                        handleRadiusChange={handleRadiusChange}
-                        intensity={intensity}
-                        handleIntensityChange={handleIntensityChange}
-                        threshold={threshold}
-                        handleThresholdChange={handleThresholdChange}
-                    />
+                    <LayerControls layers={layers} onChange={updateLayer} />
                 </div>
             </div>
         </div>

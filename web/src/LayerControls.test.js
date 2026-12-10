@@ -1,0 +1,38 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import LayerControls from './LayerControls';
+
+const layers = {
+    map: { visible: true, opacity: 100, style: 'mapbox://styles/mapbox/dark-v11' },
+    lines: { visible: true, opacity: 20, width: 1 },
+    points: { visible: false, opacity: 50, size: 1 },
+    heatmap: { visible: true, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
+};
+
+test('shows a menu with an on/off switch for each layer', () => {
+    render(<LayerControls layers={layers} onChange={() => {}} />);
+
+    expect(screen.getByRole('switch', { name: 'Show Map' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Show Lines' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Show Points' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Show Heatmap' })).toBeChecked();
+});
+
+test('reports a layer being switched without expanding its menu', () => {
+    const onChange = jest.fn();
+    render(<LayerControls layers={layers} onChange={onChange} />);
+
+    userEvent.click(screen.getByRole('switch', { name: 'Show Points' }));
+
+    expect(onChange).toHaveBeenCalledWith('points', { visible: true });
+    expect(screen.getByRole('button', { name: /Points/ })).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('expands only the menu that was clicked', () => {
+    render(<LayerControls layers={layers} onChange={() => {}} />);
+
+    userEvent.click(screen.getByRole('button', { name: /Heatmap/ }));
+
+    expect(screen.getByRole('button', { name: /Heatmap/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Lines/ })).toHaveAttribute('aria-expanded', 'false');
+});
