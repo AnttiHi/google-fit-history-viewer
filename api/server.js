@@ -57,6 +57,20 @@ app.get("/timestamps", async (req, res) => {
     }
 });
 
+app.get("/locations/count", async (req, res) => {
+    try {
+        const { source = DEFAULT_SOURCE } = req.query;
+        if (!SOURCES.includes(source)) {
+            return res.status(400).json({ error: `source must be one of: ${SOURCES.join(", ")}` });
+        }
+        const result = await pool.query(`SELECT COUNT(*)::int AS count FROM locations WHERE source = $1`, [source]);
+        res.json({ count: result.rows[0].count });
+    } catch (err) {
+        console.error("Database query error:", err);
+        res.status(500).json({ error: "Internal Server Error" });
+    }
+});
+
 // Endpoint to get points within a bounding box
 app.get("/locations", async (req, res) => {
     try {

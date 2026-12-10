@@ -1,0 +1,28 @@
+.loading-dialog {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1000;
+    padding: 14px 22px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 20, 26, 0.72);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    text-align: center;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+
+.loading-dialog__title {
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12px;
+}
+
+.loading-dialog__count {
+    margin-top: 4px;
+    font-size: 18px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}

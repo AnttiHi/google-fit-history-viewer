@@ -6,6 +6,7 @@ import { Map } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 import LayerControls from './LayerControls';
 import DateRangeSlider from "./DateRangeSlider";
+import LoadingDialog from "./LoadingDialog";
 import { getBearing } from "./utils/functions/getBearing";
 import { hslToRgb } from "./utils/functions/hslToRgb";
 
@@ -36,6 +37,7 @@ export default function MapComponent() {
         if (mapInstance) mapInstance.getCanvas().style.opacity = mapOpacity / 100;
     }, [mapInstance, mapOpacity]);
     const [data, setData] = useState({ geoData: [], roadsData: [] });
+    const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: null, status: "loading" });
 
     const [viewState, setViewState] = useState({
         longitude: 25.5,
@@ -60,11 +62,18 @@ export default function MapComponent() {
             setEndDate(new Date(timestampData.last_timestamp));
         };
 
+        const fetchTotal = async () => {
+            const response = await fetch('http://localhost:3001/locations/count');
+            if (!response.ok) throw new Error(`Point count request failed: ${response.status}`);
+            const { count } = await response.json();
+
+            setLoadProgress((prev) => ({ ...prev, total: count }));
+        };
+
         const fetchPage = async (page) => {
             const response = await fetch(`http://localhost:3001/locations?page=${page}&limit=${pageSize}`);
+            if (!response.ok) throw new Error(`Location request failed: ${response.status}`);
             const pageData = await response.json();
-
-            if (pageData.length === 0) return;
 
             const enrichedData = pageData.map(d => ({
                 ...d,
@@ -74,11 +83,22 @@ export default function MapComponent() {
             allGeoData = [...allGeoData, ...enrichedData];
 
             setData((prev) => ({ ...prev, geoData: [...allGeoData] }));
-            fetchPage(page + 1);
+            const finished = pageData.length < pageSize;
+            setLoadProgress((prev) => ({
+                ...prev,
+                loaded: allGeoData.length,
+                status: finished ? "done" : "loading",
+            }));
             console.log("page: ", page);
+            if (!finished) await fetchPage(page + 1);
         };
-        fetchTimestamps();
-        fetchPage(currentPage);
+        fetchTimestamps().catch((err) => console.warn(err));
+        // The total only completes the dialog, so the points still load without it.
+        fetchTotal().catch((err) => console.warn(err));
+        fetchPage(currentPage).catch((err) => {
+            console.error(err);
+            setLoadProgress((prev) => ({ ...prev, status: "failed" }));
+        });
 
     }, []);
 
@@ -261,6 +281,13 @@ export default function MapComponent() {
                     />
                 )}
             </DeckGL>
+            {loadProgress.status !== "done" && (
+                <LoadingDialog
+                    loaded={loadProgress.loaded}
+                    total={loadProgress.total}
+                    failed={loadProgress.status === "failed"}
+                />
+            )}
             <div
                 style={{
                     position: 'absolute',
