@@ -24,10 +24,8 @@ services:
       context: ./loader
       dockerfile: Dockerfile
     container_name: dev-loader
-    entrypoint: ["/entrypoint.sh"]
     environment:
       DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
-      HASH_FILE: /data/dataset.zip.blake2
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}

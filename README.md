@@ -1,7 +1,27 @@
 - Install [Docker](https://www.docker.com/)
 - [Download](https://takeout.google.com) Google Fit history (only select Fit -> Activities)
-- Create a folder called "data", rename the takeout zip file into "dataset" and move it there
+- Create a folder called "data" and move your takeout zip files there. Any number of supported files is accepted, with any names
 - Rename ".env.example" into ".env", add a mapbox token if you want to see the map
 - Open a terminal in this folder and run `docker compose up --build`
 - Wait for all the containers to load. This might take a while, especially with a large dataset
 - After all the containers have loaded, open http://localhost:3000/ to visualize your Google Fit history
+- To add more data later, put the new files in the "data" folder and run `docker compose up --build` again. Files already loaded are skipped, and overlapping exports do not create duplicate points
+
+## Supported files
+
+Files are read directly inside the "data" folder, not from its subfolders. Each format below can be placed there on its own, gzipped (such as `ride.fit.gz`), or inside a .zip file:
+
+- `.tcx` activities
+- `.gpx` tracks
+- `.fit` activities
+- `.kml` files with `gx:Track` elements or timestamped points. Plain lines have no time for each point, so they are not read
+- `.json` location data: Location History `Records.json`, phone Timeline export `Timeline.json` and Google Fit "All Data" location samples
+
+## Data sources
+
+Points are stored in the same table with a `source` that follows from the file format:
+
+- `activity`: `.tcx`, `.gpx`, `.fit` and `.kml` files
+- `location_history`: `.json` files, which hold lower accuracy location data from a phone
+
+The map shows `activity` points only. The API returns those by default, and `/locations` and `/timestamps` accept `?source=location_history` for the rest.
