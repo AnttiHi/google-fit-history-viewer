@@ -1,0 +1,32 @@
+.locked-highlight {
+    position: absolute;
+    bottom: 34px;
+    left: 50%;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 20, 26, 0.42);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
+.locked-highlight__swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #00e5ff;
+}
+
+.locked-highlight__date {
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}

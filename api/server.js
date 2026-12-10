@@ -101,7 +101,7 @@ app.get("/locations", async (req, res) => {
         }
         const offset = (page - 1) * limit;
 
-        const result = await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type FROM locations WHERE source = $3 ORDER BY timestamp ASC, id ASC LIMIT $1 OFFSET $2`, [limit, offset, source]);
+        const result = await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id FROM locations WHERE source = $3 ORDER BY timestamp ASC, id ASC LIMIT $1 OFFSET $2`, [limit, offset, source]);
 
         console.log(`Query result: ${result.rows.length} rows found, page: ${page}`);
 
@@ -110,7 +110,8 @@ app.get("/locations", async (req, res) => {
             id: row.id,
             geojson: JSON.parse(row.geojson), // Convert GeoJSON string to object
             timestamp: row.timestamp, // Include timestamp in response
-            type: row.type
+            type: row.type,
+            activity_id: row.activity_id
         }));
 
         res.json(formattedData);

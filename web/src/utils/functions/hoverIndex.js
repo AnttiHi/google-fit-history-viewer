@@ -1,4 +1,5 @@
 const CELL_SIZE = 0.002;
+const NO_ACTIVITY = { points: [], segments: [] };
 
 const cellOf = (degrees) => Math.floor(degrees / CELL_SIZE);
 const cellKey = (column, row) => column * 1000000 + row;
@@ -24,13 +25,27 @@ function distanceToSegment(px, py, ax, ay, bx, by) {
 // as source and target. maxSegmentLength is in degrees.
 export function createHoverIndex(points, segments, maxSegmentLength = 0) {
     const cells = new Map();
+    const activities = new Map();
+
+    const activityEntry = (id) => {
+        let entry = activities.get(id);
+        if (!entry) {
+            entry = { points: [], segments: [] };
+            activities.set(id, entry);
+        }
+        return entry;
+    };
 
     points.forEach((point, i) => {
         const [lat, lng] = point.geojson.coordinates;
         addToCell(cells, lng, lat, i);
+        if (point.activity_id) activityEntry(point.activity_id).points.push(point);
     });
     segments.forEach((segment, i) => {
         addToCell(cells, segment.sourcePosition[0], segment.sourcePosition[1], points.length + i);
+
+        const id = segment.source.activity_id;
+        if (id && id === segment.target.activity_id) activityEntry(id).segments.push(segment);
     });
 
     const candidateCells = (minLng, maxLng, minLat, maxLat) => {
@@ -49,6 +64,11 @@ export function createHoverIndex(points, segments, maxSegmentLength = 0) {
     };
 
     return {
+        // The points and line segments of one activity.
+        activity(id) {
+            return activities.get(id) || NO_ACTIVITY;
+        },
+
         // Returns the nearest point within radiusPixels of the position, or null. A hit
         // on a line returns the end of that line closest to the cursor.
         find(lng, lat, zoom, radiusPixels) {

@@ -55,6 +55,21 @@ test('ignores a line outside the radius', () => {
     expect(find([], [segmentBetween(pointAt('west', -100, 20), pointAt('east', 100, 20))])).toBeNull();
 });
 
+test('groups the points and lines of an activity', () => {
+    const first = { ...pointAt('first', 0), activity_id: 'a' };
+    const second = { ...pointAt('second', 5), activity_id: 'a' };
+    const other = { ...pointAt('other', 9), activity_id: 'b' };
+    const noActivity = pointAt('none', 12);
+    const inside = segmentBetween(first, second);
+    const across = segmentBetween(second, other);
+
+    const index = createHoverIndex([first, second, other, noActivity], [inside, across]);
+
+    expect(index.activity('a')).toEqual({ points: [first, second], segments: [inside] });
+    expect(index.activity('b')).toEqual({ points: [other], segments: [] });
+    expect(index.activity('missing')).toEqual({ points: [], segments: [] });
+});
+
 test('finds nothing when there is nothing to hover', () => {
     expect(find([], [])).toBeNull();
 });

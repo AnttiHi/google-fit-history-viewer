@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState, useMemo } from "react"
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
 import {HeatmapLayer} from "@deck.gl/aggregation-layers";
-import { Map } from "react-map-gl/mapbox";
+import { Map as MapboxMap } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
 import HoverTooltip from "./HoverTooltip";
 import LoadingDialog from "./LoadingDialog";
+import LockedHighlight from "./LockedHighlight";
 import SettingsMenu from "./SettingsMenu";
 import usePersistentState from "./usePersistentState";
 import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
@@ -29,6 +30,7 @@ const DEFAULT_SETTINGS = { useLocationHistory: false };
 const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
 const API_URL = "http://localhost:3001";
 const HOVER_RADIUS_PIXELS = 10;
+const HIGHLIGHT_COLOR = [255, 255, 255];
 const MAX_DISTANCE = 0.0005;
 const DEFAULT_DATE_RANGE = { from: "", to: "" };
 const NO_ENTRIES = {};
@@ -43,9 +45,12 @@ export default function MapComponent() {
     const [activityColors, setActivityColors] = usePersistentState("activityColors", NO_ENTRIES);
     const [openMenus, setOpenMenus] = usePersistentState("openMenus.v2", DEFAULT_OPEN_MENUS);
     const [settings, setSettings] = usePersistentState("settings", DEFAULT_SETTINGS);
+    const [lockedActivity, setLockedActivity] = usePersistentState("lockedActivity", null);
     const updateSettings = useCallback((changes) => {
         setSettings((prev) => ({ ...prev, ...changes }));
-    }, [setSettings]);
+        // Activity ids only exist in the activity source.
+        if ("useLocationHistory" in changes) setLockedActivity(null);
+    }, [setSettings, setLockedActivity]);
     const dataSource = settings.useLocationHistory ? "location_history" : "activity";
 
     const [dateLimits, setDateLimits] = useState({ min: "", max: "" });
@@ -94,6 +99,12 @@ export default function MapComponent() {
 
         let allGeoData = [];
         let currentPage = 1;
+        // Points of an activity share one id string, instead of millions of parsed copies.
+        const sharedIds = new Map();
+        const shareId = (id) => {
+            if (!sharedIds.has(id)) sharedIds.set(id, id);
+            return sharedIds.get(id);
+        };
         const pageSize = 500000;
 
         setData((prev) => ({ ...prev, geoData: [] }));
@@ -136,6 +147,7 @@ export default function MapComponent() {
 
             const enrichedData = pageData.map(d => ({
                 ...d,
+                activity_id: shareId(d.activity_id),
                 time: new Date(d.timestamp).getTime(),
                 message: new Date(d.timestamp).toLocaleString()
             }))
@@ -302,13 +314,8 @@ export default function MapComponent() {
 
     useEffect(() => setHover(null), [hoverPoints, lines]);
 
-    const handleHover = useCallback(({ x, y, viewport }) => {
-        if (!viewport || x < 0 || y < 0) {
-            setHover(null);
-            return;
-        }
-
-        // Built on the first hover after the data changes, as loading changes it repeatedly.
+    // Built on first use after the data changes, as loading changes it repeatedly.
+    const getHoverIndex = useCallback(() => {
         if (hoverIndex.current.points !== hoverPoints || hoverIndex.current.segments !== lines) {
             hoverIndex.current = {
                 points: hoverPoints,
@@ -316,27 +323,87 @@ export default function MapComponent() {
                 index: createHoverIndex(hoverPoints, lines, MAX_DISTANCE),
             };
         }
+        return hoverIndex.current.index;
+    }, [hoverPoints, lines]);
+
+    const pointUnderCursor = useCallback(({ x, y, viewport }) => {
+        if (!viewport || x < 0 || y < 0) return null;
 
         const [lng, lat] = viewport.unproject([x, y]);
-        const point = hoverIndex.current.index.find(lng, lat, viewport.zoom, HOVER_RADIUS_PIXELS);
-        setHover(point ? { point, x, y, width: viewport.width, height: viewport.height } : null);
-    }, [hoverPoints, lines]);
+        return getHoverIndex().find(lng, lat, viewport.zoom, HOVER_RADIUS_PIXELS);
+    }, [getHoverIndex]);
+
+    const handleHover = useCallback((info) => {
+        const point = pointUnderCursor(info);
+        setHover(point ? { point, x: info.x, y: info.y, width: info.viewport.width, height: info.viewport.height } : null);
+    }, [pointUnderCursor]);
+
+    const handleClick = useCallback((info) => {
+        const point = pointUnderCursor(info);
+        if (!point?.activity_id) return;
+
+        setLockedActivity((prev) => (
+            prev?.id === point.activity_id
+                ? null
+                : { id: point.activity_id, type: activityOf(point), time: point.time }
+        ));
+    }, [pointUnderCursor, setLockedActivity]);
+
+    // The highlight is drawn on top as its own small layers, so the full layers are left
+    // alone and moving between activities only costs drawing a few hundred extra points.
+    const hoveredActivity = hover?.point.activity_id || null;
+    const highlightedId = lockedActivity?.id || hoveredActivity;
+    const stillLoading = loadProgress.status === "loading";
+    const highlighted = useMemo(() => {
+        // A lock restored from an earlier visit waits for loading, to not rebuild the index per page.
+        if (!highlightedId || (stillLoading && !hoveredActivity)) return null;
+        return getHoverIndex().activity(highlightedId);
+    }, [highlightedId, hoveredActivity, stillLoading, getHoverIndex]);
+
+    const highlightLayers = useMemo(() => {
+        if (!highlighted) return [];
+
+        return [
+            new LineLayer({
+                id: "highlight-line-layer",
+                data: highlighted.segments,
+                getSourcePosition: (d) => d.sourcePosition,
+                getTargetPosition: (d) => d.targetPosition,
+                getColor: HIGHLIGHT_COLOR,
+                getWidth: lineWidth + 2,
+                updateTriggers: { getWidth: lineWidth },
+            }),
+            new ScatterplotLayer({
+                id: "highlight-point-layer",
+                data: highlighted.points,
+                getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
+                getRadius: 2,
+                radiusUnits: "pixels",
+                getFillColor: HIGHLIGHT_COLOR,
+            }),
+        ];
+    }, [highlighted, lineWidth]);
 
     return (
         <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
             <DeckGL
                 viewState={viewState}
                 controller={true}
-                layers={[lineLayer, scatterLayer, heatLayer]}
+                layers={[lineLayer, scatterLayer, heatLayer, ...highlightLayers]}
                 onViewStateChange={({ viewState }) => {
                     setHover(null);
                     setViewState(viewState);
                 }}
                 onHover={handleHover}
+                onClick={handleClick}
+                getCursor={({ isDragging }) => {
+                    if (isDragging) return "grabbing";
+                    return hover ? "pointer" : "grab";
+                }}
                 style={{ width: '100%', height: '100%' }}
             >
                 {layers.map.visible && (
-                    <Map
+                    <MapboxMap
                         mapboxAccessToken={MAPBOX_TOKEN}
                         mapStyle={layers.map.style}
                         ref={setMapInstance}
@@ -351,6 +418,7 @@ export default function MapComponent() {
                 />
             )}
             {hover && <HoverTooltip {...hover} colors={activityColors} />}
+            {lockedActivity && <LockedHighlight activity={lockedActivity} onTurnOff={() => setLockedActivity(null)} />}
             <SettingsMenu settings={settings} onChange={updateSettings} />
             <LayerControls
                 layers={layers}
