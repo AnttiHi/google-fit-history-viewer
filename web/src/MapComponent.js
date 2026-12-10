@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { DeckGL } from "@deck.gl/react";
 import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
 import {HeatmapLayer} from "@deck.gl/aggregation-layers";
@@ -6,11 +6,13 @@ import { Map } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
 import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
+import HoverTooltip from "./HoverTooltip";
 import LoadingDialog from "./LoadingDialog";
 import SettingsMenu from "./SettingsMenu";
 import usePersistentState from "./usePersistentState";
 import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
 import { dateRangeToTimes, toLocalDate } from "./utils/functions/dates";
+import { createHoverIndex } from "./utils/functions/hoverIndex";
 import { getBearing } from "./utils/functions/getBearing";
 import { hslToRgb } from "./utils/functions/hslToRgb";
 
@@ -26,6 +28,8 @@ const DEFAULT_OPEN_MENUS = { dates: true };
 const DEFAULT_SETTINGS = { useLocationHistory: false };
 const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
 const API_URL = "http://localhost:3001";
+const HOVER_RADIUS_PIXELS = 10;
+const MAX_DISTANCE = 0.0005;
 const DEFAULT_DATE_RANGE = { from: "", to: "" };
 const NO_ENTRIES = {};
 const NO_ACTIVITIES = [];
@@ -168,7 +172,6 @@ export default function MapComponent() {
     }, [dataSource]);
 
     const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
-    const MAX_DISTANCE = 0.0005;
     const MAX_TIME = 1000000;
     const remapValue = (value, minInput, maxInput, minOutput, maxOutput) => {
         const clampedValue = Math.max(minInput, Math.min(maxInput, value));
@@ -210,7 +213,9 @@ export default function MapComponent() {
                     targetPosition: [p2[1], p2[0]],
                     bearing: getBearing([p1[1], p1[0]], [p2[1], p2[0]]),
                     dist,
-                    timeDifference
+                    timeDifference,
+                    source: current,
+                    target: next,
                 });
             }
         }
@@ -234,7 +239,6 @@ export default function MapComponent() {
             },
             opacity: lineOpacity / 100,
             getWidth: (d) => remapValue(d.dist, 0.001, 0.1, 10, lineWidth),
-            pickable: false,
             updateTriggers: {
                 getWidth: lineWidth,
             },
@@ -269,11 +273,9 @@ export default function MapComponent() {
             getRadius: dotSize,
             getFillColor: (d) => rgbOf(activityOf(d)),
             opacity: pointOpacity / 100,
-            pickable: true,
             updateTriggers: {
                 getFillColor: activityColors,
             },
-            // onHover: updateTooltip,
         });
     }, [filteredPoints, dotSize, pointOpacity, pointsVisible, activityColors]);
 
@@ -293,26 +295,32 @@ export default function MapComponent() {
         })
     }, [filteredPoints, radiusPixels, intensity, threshold, heatmapOpacity, heatmapVisible]);
 
-    // const tooltip = document.createElement('div');
-    // tooltip.style.position = 'absolute';
-    // tooltip.style.zIndex = 1;
-    // tooltip.style.pointerEvents = 'none';
-    // document.body.append(tooltip);
+    // Only what is drawn as points or lines can be hovered, so the heatmap has no tooltip.
+    const hoverPoints = pointsVisible ? filteredPoints : NO_ACTIVITIES;
+    const [hover, setHover] = useState(null);
+    const hoverIndex = useRef({ points: null, segments: null, index: null });
 
-    // function updateTooltip({ object, x, y }) {
-    //     if (object) {
-    //         tooltip.style.display = 'block';
-    //         tooltip.style.left = `${x}px`;
-    //         tooltip.style.top = `${y}px`;
-    //         tooltip.innerText = object.message;
-    //     } else {
-    //         tooltip.style.display = 'none';
-    //     }
-    // }
+    useEffect(() => setHover(null), [hoverPoints, lines]);
 
-    function getTooltip({ object }) {
-        return object && object.message;
-    }
+    const handleHover = useCallback(({ x, y, viewport }) => {
+        if (!viewport || x < 0 || y < 0) {
+            setHover(null);
+            return;
+        }
+
+        // Built on the first hover after the data changes, as loading changes it repeatedly.
+        if (hoverIndex.current.points !== hoverPoints || hoverIndex.current.segments !== lines) {
+            hoverIndex.current = {
+                points: hoverPoints,
+                segments: lines,
+                index: createHoverIndex(hoverPoints, lines, MAX_DISTANCE),
+            };
+        }
+
+        const [lng, lat] = viewport.unproject([x, y]);
+        const point = hoverIndex.current.index.find(lng, lat, viewport.zoom, HOVER_RADIUS_PIXELS);
+        setHover(point ? { point, x, y, width: viewport.width, height: viewport.height } : null);
+    }, [hoverPoints, lines]);
 
     return (
         <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
@@ -320,8 +328,11 @@ export default function MapComponent() {
                 viewState={viewState}
                 controller={true}
                 layers={[lineLayer, scatterLayer, heatLayer]}
-                onViewStateChange={({ viewState }) => setViewState(viewState)}
-                getTooltip={getTooltip}
+                onViewStateChange={({ viewState }) => {
+                    setHover(null);
+                    setViewState(viewState);
+                }}
+                onHover={handleHover}
                 style={{ width: '100%', height: '100%' }}
             >
                 {layers.map.visible && (
@@ -339,6 +350,7 @@ export default function MapComponent() {
                     failed={loadProgress.status === "failed"}
                 />
             )}
+            {hover && <HoverTooltip {...hover} colors={activityColors} />}
             <SettingsMenu settings={settings} onChange={updateSettings} />
             <LayerControls
                 layers={layers}

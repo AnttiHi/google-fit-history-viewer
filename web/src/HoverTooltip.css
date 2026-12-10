@@ -1,0 +1,37 @@
+.hover-tooltip {
+    position: absolute;
+    z-index: 900;
+    padding: 8px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(18, 20, 26, 0.42);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 14px;
+    text-align: left;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.hover-tooltip__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+}
+
+.hover-tooltip__swatch {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+}
+
+.hover-tooltip__time {
+    margin-top: 3px;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
