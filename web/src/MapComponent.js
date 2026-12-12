@@ -26,7 +26,7 @@ const DEFAULT_LAYERS = {
     heatmap: { visible: false, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
 };
 const DEFAULT_OPEN_MENUS = { dates: true };
-const DEFAULT_SETTINGS = { useLocationHistory: false, lowPerformance: true };
+const DEFAULT_SETTINGS = { useLocationHistory: false, highlightOnHover: true, lowPerformance: true };
 const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
 // Most points loaded in low performance mode.
 const LOW_PERFORMANCE_MAX_POINTS = 200000;
@@ -361,7 +361,7 @@ export default function MapComponent() {
 
     // The highlight is drawn on top as its own small layers, so the full layers are left
     // alone and moving between activities only costs drawing a few hundred extra points.
-    const hoveredActivity = hover?.point.activity_id || null;
+    const hoveredActivity = settings.highlightOnHover ? hover?.point.activity_id || null : null;
     const highlightedId = lockedActivity?.id || hoveredActivity;
     const stillLoading = loadProgress.status === "loading";
     const highlighted = useMemo(() => {
@@ -373,6 +373,9 @@ export default function MapComponent() {
     const highlightLayers = useMemo(() => {
         if (!highlighted) return [];
 
+        // Points get the same pixel width as the lines, so a highlighted path looks even.
+        const highlightWidth = lineWidth + 2;
+
         return [
             new LineLayer({
                 id: "highlight-line-layer",
@@ -380,16 +383,17 @@ export default function MapComponent() {
                 getSourcePosition: (d) => d.sourcePosition,
                 getTargetPosition: (d) => d.targetPosition,
                 getColor: HIGHLIGHT_COLOR,
-                getWidth: lineWidth + 2,
-                updateTriggers: { getWidth: lineWidth },
+                getWidth: highlightWidth,
+                updateTriggers: { getWidth: highlightWidth },
             }),
             new ScatterplotLayer({
                 id: "highlight-point-layer",
                 data: highlighted.points,
                 getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
-                getRadius: 2,
+                getRadius: highlightWidth / 2,
                 radiusUnits: "pixels",
                 getFillColor: HIGHLIGHT_COLOR,
+                updateTriggers: { getRadius: highlightWidth },
             }),
         ];
     }, [highlighted, lineWidth]);

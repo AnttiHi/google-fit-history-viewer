@@ -67,6 +67,19 @@ export default function SettingsMenu({ settings, onChange }) {
                             onChange={(useLocationHistory) => onChange({ useLocationHistory })}
                         />
                     </div>
+                    <div className="settings__row">
+                        <div>
+                            <div>Highlight on hover</div>
+                            <div className="settings__hint">
+                                {settings.highlightOnHover ? "Hover or click highlights a path" : "Only clicking highlights a path"}
+                            </div>
+                        </div>
+                        <Switch
+                            label="Highlight on hover"
+                            checked={settings.highlightOnHover}
+                            onChange={(highlightOnHover) => onChange({ highlightOnHover })}
+                        />
+                    </div>
                 </div>
             )}
         </div>

@@ -2,15 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SettingsMenu from './SettingsMenu';
 
-const openSettings = (useLocationHistory = false, lowPerformance = true) => {
+const openSettings = (useLocationHistory = false, highlightOnHover = true, lowPerformance = true) => {
     const onChange = jest.fn();
-    render(<SettingsMenu settings={{ useLocationHistory, lowPerformance }} onChange={onChange} />);
+    render(<SettingsMenu settings={{ useLocationHistory, highlightOnHover, lowPerformance }} onChange={onChange} />);
     userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     return onChange;
 };
 
 test('the panel stays closed until the icon is pressed', () => {
-    render(<SettingsMenu settings={{ useLocationHistory: false, lowPerformance: true }} onChange={() => {}} />);
+    render(<SettingsMenu settings={{ useLocationHistory: false, highlightOnHover: true, lowPerformance: true }} onChange={() => {}} />);
 
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     userEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -25,6 +25,22 @@ test('the toggle reports the chosen source', () => {
     expect(onChange).toHaveBeenCalledWith({ useLocationHistory: true });
 });
 
+test('the highlight toggle turns hover highlighting off', () => {
+    const onChange = openSettings();
+
+    const toggle = screen.getByRole('switch', { name: 'Highlight on hover' });
+    expect(toggle).toBeChecked();
+    userEvent.click(toggle);
+
+    expect(onChange).toHaveBeenCalledWith({ highlightOnHover: false });
+});
+
+test('says when only clicking highlights', () => {
+    openSettings(false, false);
+
+    expect(screen.getByText('Only clicking highlights a path')).toBeInTheDocument();
+});
+
 test('the low performance toggle turns the point limit off', () => {
     const onChange = openSettings();
 
@@ -37,7 +53,7 @@ test('the low performance toggle turns the point limit off', () => {
 });
 
 test('says when all points are shown', () => {
-    openSettings(false, false);
+    openSettings(false, true, false);
 
     expect(screen.getByText('Showing all points')).toBeInTheDocument();
 });
