@@ -7,6 +7,12 @@
 - After all the containers have loaded, open http://localhost:3000/ to visualize your Google Fit history
 - To add more data later, put the new files in the "data" folder and run `docker compose up --build` again. Files already loaded are skipped, and overlapping exports do not create duplicate points
 
+## Opening on a phone
+
+Connect the phone to the same network as the computer running the containers and open `http://<computer's IP address>:3000`. If it does not load, check that the computer's firewall allows ports 3000 and 3001 on private networks.
+
+The API has no login, so anyone who can reach port 3001 can read your location history. Do not open these ports to the internet.
+
 ## Supported files
 
 Files are read directly inside the "data" folder, not from its subfolders. Each format below can be placed there on its own, gzipped (such as `ride.fit.gz`), or inside a .zip file:

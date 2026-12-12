@@ -36,7 +36,8 @@ const LOW_PERFORMANCE_MAX_POINTS = 200000;
 // Most points loaded on top of those when asking for full detail of an area.
 const AREA_MAX_POINTS = 200000;
 const AREA_IDLE = { status: "idle", count: null };
-const API_URL = "http://localhost:3001";
+// The API runs on the machine that served the page, which is not localhost when opened from a phone.
+const API_URL = `http://${window.location.hostname}:3001`;
 const HOVER_RADIUS_PIXELS = 10;
 const HIGHLIGHT_COLOR = [255, 255, 255];
 const MAX_DISTANCE = 0.0005;
