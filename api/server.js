@@ -28,9 +28,29 @@ function parseMaxPoints(value) {
     return Number.isSafeInteger(maxPoints) && maxPoints > 0 ? maxPoints : undefined;
 }
 
+// Reads the optional area: null when left out, undefined when invalid.
+function parseBounds({ minLng, minLat, maxLng, maxLat }) {
+    const values = [minLng, minLat, maxLng, maxLat];
+    if (values.every(value => value === undefined)) return null;
+    if (!values.every(value => typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)))) return undefined;
+
+    const bounds = { minLng: Number(minLng), minLat: Number(minLat), maxLng: Number(maxLng), maxLat: Number(maxLat) };
+    return bounds.minLng <= bounds.maxLng && bounds.minLat <= bounds.maxLat ? bounds : undefined;
+}
+
+// The condition takes the first query parameters, so others are numbered after its values.
+function buildFilter(source, bounds) {
+    if (bounds === null) return { condition: "source = $1", values: [source] };
+    // The geometry holds (lat, lng) as (x, y). The && operator is not used, as it rounds the edges.
+    return {
+        condition: "source = $1 AND ST_X(geom) BETWEEN $2 AND $3 AND ST_Y(geom) BETWEEN $4 AND $5",
+        values: [source, bounds.minLat, bounds.maxLat, bounds.minLng, bounds.maxLng],
+    };
+}
+
 // Keeping every step-th point leaves at most maxPoints, spread evenly over the whole history.
-async function getSampling(source, maxPoints) {
-    const result = await pool.query(`SELECT COUNT(*)::int AS count FROM locations WHERE source = $1`, [source]);
+async function getSampling({ condition, values }, maxPoints) {
+    const result = await pool.query(`SELECT COUNT(*)::int AS count FROM locations WHERE ${condition}`, values);
     const total = result.rows[0].count;
     const step = maxPoints === null ? 1 : Math.max(1, Math.ceil(total / maxPoints));
     return { count: Math.ceil(total / step), step };
@@ -82,7 +102,11 @@ app.get("/locations/count", async (req, res) => {
         if (maxPoints === undefined) {
             return res.status(400).json({ error: "max_points must be a positive integer" });
         }
-        res.json(await getSampling(source, maxPoints));
+        const bounds = parseBounds(req.query);
+        if (bounds === undefined) {
+            return res.status(400).json({ error: "minLng, minLat, maxLng and maxLat must all be numbers, with each min at most its max" });
+        }
+        res.json(await getSampling(buildFilter(source, bounds), maxPoints));
     } catch (err) {
         console.error("Database query error:", err);
         res.status(500).json({ error: "Internal Server Error" });
@@ -109,7 +133,7 @@ app.get("/locations/types", async (req, res) => {
     }
 });
 
-// Endpoint to get points within a bounding box
+// Endpoint to get points, optionally within a bounding box
 app.get("/locations", async (req, res) => {
     try {
 
@@ -121,22 +145,28 @@ app.get("/locations", async (req, res) => {
         if (maxPoints === undefined) {
             return res.status(400).json({ error: "max_points must be a positive integer" });
         }
+        const bounds = parseBounds(req.query);
+        if (bounds === undefined) {
+            return res.status(400).json({ error: "minLng, minLat, maxLng and maxLat must all be numbers, with each min at most its max" });
+        }
         const offset = (page - 1) * limit;
+        const filter = buildFilter(source, bounds);
+        const param = (n) => `$${filter.values.length + n}`;
 
-        const { step } = maxPoints === null ? { step: 1 } : await getSampling(source, maxPoints);
+        const { step } = maxPoints === null ? { step: 1 } : await getSampling(filter, maxPoints);
         const result = step === 1
-            ? await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id FROM locations WHERE source = $3 ORDER BY timestamp ASC, id ASC LIMIT $1 OFFSET $2`, [limit, offset, source])
+            ? await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id FROM locations WHERE ${filter.condition} ORDER BY timestamp ASC, id ASC LIMIT ${param(1)} OFFSET ${param(2)}`, [...filter.values, limit, offset])
             : await pool.query(`
                 SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id
                 FROM (
                     SELECT *, ROW_NUMBER() OVER (ORDER BY timestamp ASC, id ASC) AS position
                     FROM locations
-                    WHERE source = $3
+                    WHERE ${filter.condition}
                 ) AS numbered
-                WHERE (position - 1) % $4 = 0
+                WHERE (position - 1) % ${param(3)} = 0
                 ORDER BY position
-                LIMIT $1 OFFSET $2
-            `, [limit, offset, source, step]);
+                LIMIT ${param(1)} OFFSET ${param(2)}
+            `, [...filter.values, limit, offset, step]);
 
         console.log(`Query result: ${result.rows.length} rows found, page: ${page}`);
 

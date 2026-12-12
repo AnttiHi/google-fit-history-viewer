@@ -4,6 +4,7 @@ import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
 import {HeatmapLayer} from "@deck.gl/aggregation-layers";
 import { Map as MapboxMap } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
+import AreaDetail from "./AreaDetail";
 import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
 import HoverTooltip from "./HoverTooltip";
@@ -11,6 +12,7 @@ import LoadingDialog from "./LoadingDialog";
 import LockedHighlight from "./LockedHighlight";
 import SettingsMenu from "./SettingsMenu";
 import usePersistentState from "./usePersistentState";
+import { mergeAreaDetail } from "./utils/functions/areaDetail";
 import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
 import { dateRangeToTimes, toLocalDate } from "./utils/functions/dates";
 import { createHoverIndex } from "./utils/functions/hoverIndex";
@@ -30,6 +32,9 @@ const DEFAULT_SETTINGS = { useLocationHistory: false, highlightOnHover: true, lo
 const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
 // Most points loaded in low performance mode.
 const LOW_PERFORMANCE_MAX_POINTS = 200000;
+// Most points loaded on top of those when asking for full detail of an area.
+const AREA_MAX_POINTS = 200000;
+const AREA_IDLE = { status: "idle", count: null };
 const API_URL = "http://localhost:3001";
 const HOVER_RADIUS_PIXELS = 10;
 const HIGHLIGHT_COLOR = [255, 255, 255];
@@ -39,6 +44,30 @@ const NO_ENTRIES = {};
 const NO_ACTIVITIES = [];
 
 const activityOf = (point) => point.type || "Other";
+
+async function fetchJson(path, params, signal) {
+    const response = await fetch(`${API_URL}${path}?${new URLSearchParams(params)}`, { signal });
+    if (!response.ok) throw new Error(`Request to ${path} failed: ${response.status}`);
+    const body = await response.json();
+    signal.throwIfAborted();
+    return body;
+}
+
+function createPointParser() {
+    // Points of an activity share one id string, instead of millions of parsed copies.
+    const sharedIds = new Map();
+    const shareId = (id) => {
+        if (!sharedIds.has(id)) sharedIds.set(id, id);
+        return sharedIds.get(id);
+    };
+
+    return (d) => ({
+        ...d,
+        activity_id: shareId(d.activity_id),
+        time: new Date(d.timestamp).getTime(),
+        message: new Date(d.timestamp).toLocaleString()
+    });
+}
 
 export default function MapComponent() {
     const [layers, setLayers] = usePersistentState("layers.v2", DEFAULT_LAYERS);
@@ -85,6 +114,11 @@ export default function MapComponent() {
         if (mapInstance) mapInstance.getCanvas().style.opacity = mapOpacity / 100;
     }, [mapInstance, mapOpacity]);
     const [data, setData] = useState({ geoData: [], roadsData: [], step: 1 });
+    // The area loaded in full detail, as { bounds, points }, and how loading one is going.
+    const [area, setArea] = useState(null);
+    const [areaLoad, setAreaLoad] = useState(AREA_IDLE);
+    const areaController = useRef(null);
+    const deckRef = useRef(null);
     const [loadProgress, setLoadProgress] = useState(INITIAL_LOAD_PROGRESS);
 
     const [viewState, setViewState] = useState({
@@ -102,31 +136,21 @@ export default function MapComponent() {
 
         let allGeoData = [];
         let currentPage = 1;
-        // Points of an activity share one id string, instead of millions of parsed copies.
-        const sharedIds = new Map();
-        const shareId = (id) => {
-            if (!sharedIds.has(id)) sharedIds.set(id, id);
-            return sharedIds.get(id);
-        };
+        const parsePoint = createPointParser();
         const pageSize = 500000;
         const samplingParams = maxPoints === null ? {} : { max_points: maxPoints };
 
         setData((prev) => ({ ...prev, geoData: [], step: 1 }));
+        setArea(null);
+        setAreaLoad(AREA_IDLE);
         setLoadProgress(INITIAL_LOAD_PROGRESS);
         setDateLimits({ min: "", max: "" });
         setActivities(null);
 
-        const fetchJson = async (path, params = {}) => {
-            const query = new URLSearchParams({ ...params, source: dataSource });
-            const response = await fetch(`${API_URL}${path}?${query}`, { signal });
-            if (!response.ok) throw new Error(`Request to ${path} failed: ${response.status}`);
-            const body = await response.json();
-            signal.throwIfAborted();
-            return body;
-        };
+        const fetchFromSource = (path, params = {}) => fetchJson(path, { ...params, source: dataSource }, signal);
 
         const fetchTimestamps = async () => {
-            const timestampData = await fetchJson("/timestamps");
+            const timestampData = await fetchFromSource("/timestamps");
 
             if (!timestampData?.first_timestamp || !timestampData?.last_timestamp) return;
 
@@ -137,25 +161,20 @@ export default function MapComponent() {
         };
 
         const fetchActivities = async () => {
-            setActivities(await fetchJson("/locations/types"));
+            setActivities(await fetchFromSource("/locations/types"));
         };
 
         const fetchTotal = async () => {
-            const { count, step } = await fetchJson("/locations/count", samplingParams);
+            const { count, step } = await fetchFromSource("/locations/count", samplingParams);
 
             setData((prev) => ({ ...prev, step }));
             setLoadProgress((prev) => ({ ...prev, total: count }));
         };
 
         const fetchPage = async (page) => {
-            const pageData = await fetchJson("/locations", { ...samplingParams, page, limit: pageSize });
+            const pageData = await fetchFromSource("/locations", { ...samplingParams, page, limit: pageSize });
 
-            const enrichedData = pageData.map(d => ({
-                ...d,
-                activity_id: shareId(d.activity_id),
-                time: new Date(d.timestamp).getTime(),
-                message: new Date(d.timestamp).toLocaleString()
-            }))
+            const enrichedData = pageData.map(parsePoint);
 
             allGeoData = [...allGeoData, ...enrichedData];
 
@@ -185,8 +204,49 @@ export default function MapComponent() {
             setLoadProgress((prev) => ({ ...prev, status: "failed" }));
         }));
 
-        return () => controller.abort();
+        return () => {
+            controller.abort();
+            areaController.current?.abort();
+        };
     }, [dataSource, maxPoints]);
+
+    const loadVisibleArea = useCallback(async () => {
+        const bounds = deckRef.current?.deck?.getViewports()[0]?.getBounds();
+        if (!bounds) return;
+
+        areaController.current?.abort();
+        const controller = new AbortController();
+        areaController.current = controller;
+
+        const [minLng, minLat, maxLng, maxLat] = bounds;
+        const params = { minLng, minLat, maxLng, maxLat, source: dataSource };
+        setAreaLoad({ status: "loading", count: null });
+
+        try {
+            const { count } = await fetchJson("/locations/count", params, controller.signal);
+            if (count > AREA_MAX_POINTS) {
+                setAreaLoad({ status: "tooMany", count });
+                return;
+            }
+
+            const areaData = await fetchJson("/locations", { ...params, page: 1, limit: AREA_MAX_POINTS }, controller.signal);
+            const parsePoint = createPointParser();
+            // Only one area is kept, so loading more of them does not add up.
+            setArea({ bounds, points: areaData.map((d) => ({ ...parsePoint(d), detailed: true })) });
+            setAreaLoad(AREA_IDLE);
+        } catch (err) {
+            if (controller.signal.aborted) return;
+            console.error(err);
+            setAreaLoad({ status: "failed", count: null });
+        }
+    }, [dataSource]);
+
+    const clearArea = useCallback(() => {
+        setArea(null);
+        setAreaLoad(AREA_IDLE);
+    }, []);
+
+    const points = useMemo(() => mergeAreaDetail(data.geoData, area), [data.geoData, area]);
 
     const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
     const MAX_TIME = 1000000;
@@ -203,17 +263,17 @@ export default function MapComponent() {
     // A layer that is off is left out of the deck entirely, so it costs no drawing or aggregation.
     const linesVisible = layers.lines.visible;
     // With only every step-th point loaded, neighbouring points are that much further apart.
-    const thinned = data.step > 1;
     const maxSegmentLength = MAX_DISTANCE * data.step;
     const lines = useMemo(() => {
-        if (!linesVisible || !data?.geoData || data.geoData.length < 2) return [];
+        if (!linesVisible || points.length < 2) return [];
 
         const lineSegments = [];
 
-        for (let i = 0; i < data.geoData.length - 1; i++) {
-            const current = data.geoData[i];
-            const next = data.geoData[i + 1];
+        for (let i = 0; i < points.length - 1; i++) {
+            const current = points[i];
+            const next = points[i + 1];
             if (hiddenSet.has(activityOf(current)) || hiddenSet.has(activityOf(next))) continue;
+            const thinned = maxSegmentLength > MAX_DISTANCE && !(current.detailed && next.detailed);
             // The longer reach would otherwise join separate activities.
             if (thinned && current.activity_id !== next.activity_id) continue;
 
@@ -226,7 +286,7 @@ export default function MapComponent() {
             if (
                 timeDifference > 0 &&
                 timeDifference < MAX_TIME &&
-                dist < maxSegmentLength &&
+                dist < (thinned ? maxSegmentLength : MAX_DISTANCE) &&
                 current.time >= dateFilter[0] &&
                 current.time <= dateFilter[1]
             ) {
@@ -243,7 +303,7 @@ export default function MapComponent() {
         }
 
         return lineSegments;
-    }, [data.geoData, dateFilter, hiddenSet, linesVisible, thinned, maxSegmentLength]);
+    }, [points, dateFilter, hiddenSet, linesVisible, maxSegmentLength]);
 
     const { opacity: lineOpacity, width: lineWidth } = layers.lines;
     const lineLayer = useMemo(() => {
@@ -273,10 +333,10 @@ export default function MapComponent() {
     const filteredPoints = useMemo(() => {
         if (!pointsNeeded) return [];
 
-        return data.geoData.filter(d =>
+        return points.filter(d =>
             d.time >= dateFilter[0] && d.time <= dateFilter[1] && !hiddenSet.has(activityOf(d))
         );
-    }, [data.geoData, dateFilter, hiddenSet, pointsNeeded]);
+    }, [points, dateFilter, hiddenSet, pointsNeeded]);
 
     const pointOpacity = layers.points.opacity;
     const scatterLayer = useMemo(() => {
@@ -302,6 +362,7 @@ export default function MapComponent() {
     }, [filteredPoints, dotSize, pointOpacity, pointsVisible, activityColors]);
 
     const { opacity: heatmapOpacity, radius: radiusPixels, intensity, threshold } = layers.heatmap;
+    const thinnedWeight = data.step;
     const heatLayer = useMemo(() => {
         if (!heatmapVisible) return null;
 
@@ -309,13 +370,15 @@ export default function MapComponent() {
             id: "heatmap-layer",
             data: filteredPoints,
             getPosition: (d) => [d.geojson.coordinates[1], d.geojson.coordinates[0]],
-            getWeight: 1,
+            // A thinned point stands for all those left out, so a detailed area does not look busier.
+            getWeight: (d) => (d.detailed ? 1 : thinnedWeight),
+            updateTriggers: { getWeight: thinnedWeight },
             radiusPixels,
             intensity,
             threshold,
             opacity: heatmapOpacity / 100,
         })
-    }, [filteredPoints, radiusPixels, intensity, threshold, heatmapOpacity, heatmapVisible]);
+    }, [filteredPoints, radiusPixels, intensity, threshold, heatmapOpacity, heatmapVisible, thinnedWeight]);
 
     // Only what is drawn as points or lines can be hovered, so the heatmap has no tooltip.
     const hoverPoints = pointsVisible ? filteredPoints : NO_ACTIVITIES;
@@ -401,12 +464,15 @@ export default function MapComponent() {
     return (
         <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
             <DeckGL
+                ref={deckRef}
                 viewState={viewState}
                 controller={true}
                 layers={[lineLayer, scatterLayer, heatLayer, ...highlightLayers]}
                 onViewStateChange={({ viewState }) => {
                     setHover(null);
                     setViewState(viewState);
+                    // The count was for the area before moving.
+                    setAreaLoad((prev) => (prev.status === "tooMany" ? AREA_IDLE : prev));
                 }}
                 onHover={handleHover}
                 onClick={handleClick}
@@ -432,7 +498,19 @@ export default function MapComponent() {
                 />
             )}
             {hover && <HoverTooltip {...hover} colors={activityColors} />}
-            {lockedActivity && <LockedHighlight activity={lockedActivity} onTurnOff={() => setLockedActivity(null)} />}
+            <div className="map-status">
+                {data.step > 1 && loadProgress.status === "done" && (
+                    <AreaDetail
+                        status={areaLoad.status}
+                        count={areaLoad.count}
+                        maxPoints={AREA_MAX_POINTS}
+                        loadedCount={area ? area.points.length : null}
+                        onLoad={loadVisibleArea}
+                        onClear={clearArea}
+                    />
+                )}
+                {lockedActivity && <LockedHighlight activity={lockedActivity} onTurnOff={() => setLockedActivity(null)} />}
+            </div>
             <SettingsMenu settings={settings} onChange={updateSettings} />
             <LayerControls
                 layers={layers}
