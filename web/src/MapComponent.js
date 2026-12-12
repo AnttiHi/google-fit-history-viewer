@@ -26,8 +26,10 @@ const DEFAULT_LAYERS = {
     heatmap: { visible: false, opacity: 100, radius: 30, intensity: 1, threshold: 0.03 },
 };
 const DEFAULT_OPEN_MENUS = { dates: true };
-const DEFAULT_SETTINGS = { useLocationHistory: false };
+const DEFAULT_SETTINGS = { useLocationHistory: false, lowPerformance: true };
 const INITIAL_LOAD_PROGRESS = { loaded: 0, total: null, status: "loading" };
+// Most points loaded in low performance mode.
+const LOW_PERFORMANCE_MAX_POINTS = 200000;
 const API_URL = "http://localhost:3001";
 const HOVER_RADIUS_PIXELS = 10;
 const HIGHLIGHT_COLOR = [255, 255, 255];
@@ -52,6 +54,7 @@ export default function MapComponent() {
         if ("useLocationHistory" in changes) setLockedActivity(null);
     }, [setSettings, setLockedActivity]);
     const dataSource = settings.useLocationHistory ? "location_history" : "activity";
+    const maxPoints = settings.lowPerformance ? LOW_PERFORMANCE_MAX_POINTS : null;
 
     const [dateLimits, setDateLimits] = useState({ min: "", max: "" });
     const [activities, setActivities] = useState(null);
@@ -81,7 +84,7 @@ export default function MapComponent() {
     useEffect(() => {
         if (mapInstance) mapInstance.getCanvas().style.opacity = mapOpacity / 100;
     }, [mapInstance, mapOpacity]);
-    const [data, setData] = useState({ geoData: [], roadsData: [] });
+    const [data, setData] = useState({ geoData: [], roadsData: [], step: 1 });
     const [loadProgress, setLoadProgress] = useState(INITIAL_LOAD_PROGRESS);
 
     const [viewState, setViewState] = useState({
@@ -93,7 +96,7 @@ export default function MapComponent() {
     });
 
     useEffect(() => {
-        // Switching source cancels a load still running for the old one.
+        // Switching source or performance mode cancels a load still running for the old one.
         const controller = new AbortController();
         const { signal } = controller;
 
@@ -106,8 +109,9 @@ export default function MapComponent() {
             return sharedIds.get(id);
         };
         const pageSize = 500000;
+        const samplingParams = maxPoints === null ? {} : { max_points: maxPoints };
 
-        setData((prev) => ({ ...prev, geoData: [] }));
+        setData((prev) => ({ ...prev, geoData: [], step: 1 }));
         setLoadProgress(INITIAL_LOAD_PROGRESS);
         setDateLimits({ min: "", max: "" });
         setActivities(null);
@@ -137,13 +141,14 @@ export default function MapComponent() {
         };
 
         const fetchTotal = async () => {
-            const { count } = await fetchJson("/locations/count");
+            const { count, step } = await fetchJson("/locations/count", samplingParams);
 
+            setData((prev) => ({ ...prev, step }));
             setLoadProgress((prev) => ({ ...prev, total: count }));
         };
 
         const fetchPage = async (page) => {
-            const pageData = await fetchJson("/locations", { page, limit: pageSize });
+            const pageData = await fetchJson("/locations", { ...samplingParams, page, limit: pageSize });
 
             const enrichedData = pageData.map(d => ({
                 ...d,
@@ -181,7 +186,7 @@ export default function MapComponent() {
         }));
 
         return () => controller.abort();
-    }, [dataSource]);
+    }, [dataSource, maxPoints]);
 
     const dotSize = Math.max(layers.points.size, (layers.points.size * 10000) / Math.pow(2, viewState.zoom));
     const MAX_TIME = 1000000;
@@ -197,6 +202,9 @@ export default function MapComponent() {
 
     // A layer that is off is left out of the deck entirely, so it costs no drawing or aggregation.
     const linesVisible = layers.lines.visible;
+    // With only every step-th point loaded, neighbouring points are that much further apart.
+    const thinned = data.step > 1;
+    const maxSegmentLength = MAX_DISTANCE * data.step;
     const lines = useMemo(() => {
         if (!linesVisible || !data?.geoData || data.geoData.length < 2) return [];
 
@@ -206,6 +214,8 @@ export default function MapComponent() {
             const current = data.geoData[i];
             const next = data.geoData[i + 1];
             if (hiddenSet.has(activityOf(current)) || hiddenSet.has(activityOf(next))) continue;
+            // The longer reach would otherwise join separate activities.
+            if (thinned && current.activity_id !== next.activity_id) continue;
 
             const p1 = current.geojson.coordinates;
             const p2 = next.geojson.coordinates;
@@ -216,7 +226,7 @@ export default function MapComponent() {
             if (
                 timeDifference > 0 &&
                 timeDifference < MAX_TIME &&
-                dist < MAX_DISTANCE &&
+                dist < maxSegmentLength &&
                 current.time >= dateFilter[0] &&
                 current.time <= dateFilter[1]
             ) {
@@ -233,7 +243,7 @@ export default function MapComponent() {
         }
 
         return lineSegments;
-    }, [data.geoData, dateFilter, hiddenSet, linesVisible]);
+    }, [data.geoData, dateFilter, hiddenSet, linesVisible, thinned, maxSegmentLength]);
 
     const { opacity: lineOpacity, width: lineWidth } = layers.lines;
     const lineLayer = useMemo(() => {
@@ -320,11 +330,11 @@ export default function MapComponent() {
             hoverIndex.current = {
                 points: hoverPoints,
                 segments: lines,
-                index: createHoverIndex(hoverPoints, lines, MAX_DISTANCE),
+                index: createHoverIndex(hoverPoints, lines, maxSegmentLength),
             };
         }
         return hoverIndex.current.index;
-    }, [hoverPoints, lines]);
+    }, [hoverPoints, lines, maxSegmentLength]);
 
     const pointUnderCursor = useCallback(({ x, y, viewport }) => {
         if (!viewport || x < 0 || y < 0) return null;

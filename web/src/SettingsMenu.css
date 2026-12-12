@@ -51,6 +51,10 @@
     font-weight: 500;
 }
 
+.settings__row + .settings__row {
+    margin-top: 12px;
+}
+
 .settings__row {
     display: flex;
     align-items: center;

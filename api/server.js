@@ -21,6 +21,21 @@ const pool = new Pool({
 const SOURCES = ["activity", "location_history"];
 const DEFAULT_SOURCE = "activity";
 
+// Reads the optional max_points parameter: null when left out, undefined when invalid.
+function parseMaxPoints(value) {
+    if (value === undefined) return null;
+    const maxPoints = Number(value);
+    return Number.isSafeInteger(maxPoints) && maxPoints > 0 ? maxPoints : undefined;
+}
+
+// Keeping every step-th point leaves at most maxPoints, spread evenly over the whole history.
+async function getSampling(source, maxPoints) {
+    const result = await pool.query(`SELECT COUNT(*)::int AS count FROM locations WHERE source = $1`, [source]);
+    const total = result.rows[0].count;
+    const step = maxPoints === null ? 1 : Math.max(1, Math.ceil(total / maxPoints));
+    return { count: Math.ceil(total / step), step };
+}
+
 // Timestamp ranges by source, read once at startup.
 let cachedTimestamps = {};
 
@@ -63,8 +78,11 @@ app.get("/locations/count", async (req, res) => {
         if (!SOURCES.includes(source)) {
             return res.status(400).json({ error: `source must be one of: ${SOURCES.join(", ")}` });
         }
-        const result = await pool.query(`SELECT COUNT(*)::int AS count FROM locations WHERE source = $1`, [source]);
-        res.json({ count: result.rows[0].count });
+        const maxPoints = parseMaxPoints(req.query.max_points);
+        if (maxPoints === undefined) {
+            return res.status(400).json({ error: "max_points must be a positive integer" });
+        }
+        res.json(await getSampling(source, maxPoints));
     } catch (err) {
         console.error("Database query error:", err);
         res.status(500).json({ error: "Internal Server Error" });
@@ -99,9 +117,26 @@ app.get("/locations", async (req, res) => {
         if (!SOURCES.includes(source)) {
             return res.status(400).json({ error: `source must be one of: ${SOURCES.join(", ")}` });
         }
+        const maxPoints = parseMaxPoints(req.query.max_points);
+        if (maxPoints === undefined) {
+            return res.status(400).json({ error: "max_points must be a positive integer" });
+        }
         const offset = (page - 1) * limit;
 
-        const result = await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id FROM locations WHERE source = $3 ORDER BY timestamp ASC, id ASC LIMIT $1 OFFSET $2`, [limit, offset, source]);
+        const { step } = maxPoints === null ? { step: 1 } : await getSampling(source, maxPoints);
+        const result = step === 1
+            ? await pool.query(`SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id FROM locations WHERE source = $3 ORDER BY timestamp ASC, id ASC LIMIT $1 OFFSET $2`, [limit, offset, source])
+            : await pool.query(`
+                SELECT id, ST_AsGeoJSON(geom) AS geojson, timestamp, type, activity_id
+                FROM (
+                    SELECT *, ROW_NUMBER() OVER (ORDER BY timestamp ASC, id ASC) AS position
+                    FROM locations
+                    WHERE source = $3
+                ) AS numbered
+                WHERE (position - 1) % $4 = 0
+                ORDER BY position
+                LIMIT $1 OFFSET $2
+            `, [limit, offset, source, step]);
 
         console.log(`Query result: ${result.rows.length} rows found, page: ${page}`);
 

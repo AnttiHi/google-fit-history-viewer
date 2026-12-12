@@ -43,6 +43,19 @@ export default function SettingsMenu({ settings, onChange }) {
                     <div className="settings__title">Settings</div>
                     <div className="settings__row">
                         <div>
+                            <div>Low performance mode</div>
+                            <div className="settings__hint">
+                                {settings.lowPerformance ? "Showing a limited number of points" : "Showing all points"}
+                            </div>
+                        </div>
+                        <Switch
+                            label="Low performance mode"
+                            checked={settings.lowPerformance}
+                            onChange={(lowPerformance) => onChange({ lowPerformance })}
+                        />
+                    </div>
+                    <div className="settings__row">
+                        <div>
                             <div>Location history</div>
                             <div className="settings__hint">
                                 {settings.useLocationHistory ? "Showing location history" : "Showing activities"}

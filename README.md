@@ -25,3 +25,9 @@ Points are stored in the same table with a `source` that follows from the file f
 - `location_history`: `.json` files, which hold lower accuracy location data from a phone
 
 The map shows `activity` points by default. To show `location_history` points instead, open the settings icon and turn on "Location history". The API returns `activity` points by default, and `/locations`, `/locations/count`, `/locations/types` and `/timestamps` accept `?source=location_history` for the rest.
+
+## Low performance mode
+
+To run on machines with a weak GPU or little RAM, the map loads at most 200,000 points by default. Larger histories are thinned evenly, so the whole time range stays visible with less detail. To load every point, open the settings icon and turn off "Low performance mode".
+
+The API returns all points unless `/locations` and `/locations/count` are given a limit, such as `?max_points=200000`.
