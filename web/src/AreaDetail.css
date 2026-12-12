@@ -1,22 +1,3 @@
-.map-status {
-    position: absolute;
-    bottom: 34px;
-    left: 50%;
-    z-index: 1000;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: max-content;
-    max-width: calc(100% - 20px);
-    pointer-events: none;
-    transform: translateX(-50%);
-}
-
-.map-status > * {
-    pointer-events: auto;
-}
-
 .area-detail {
     display: flex;
     flex-wrap: wrap;
@@ -44,4 +25,16 @@
 .area-detail .filter-link:disabled {
     color: rgba(255, 255, 255, 0.72);
     cursor: default;
+}
+
+@media (pointer: coarse) {
+    .area-detail,
+    .locked-highlight {
+        padding-top: 0;
+        padding-bottom: 0;
+    }
+
+    .area-detail__message {
+        padding-top: 8px;
+    }
 }

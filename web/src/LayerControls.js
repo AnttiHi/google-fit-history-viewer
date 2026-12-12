@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import ControlMenu, { Switch } from "./ControlMenu";
 
 const MAP_STYLES = {
@@ -80,22 +80,50 @@ function LayerMenu({ layer, settings, onChange, open, onToggle }) {
 }
 
 export default function LayerControls({ layers, onChange, openMenus, onToggleMenu, before, after }) {
+    // Only small screens have the button and hide the controls until it is pressed.
+    const [shown, setShown] = useState(false);
+
+    useEffect(() => {
+        if (!shown) return undefined;
+
+        const closeOnEscape = (e) => {
+            if (e.key === "Escape") setShown(false);
+        };
+
+        document.addEventListener("keydown", closeOnEscape);
+        return () => document.removeEventListener("keydown", closeOnEscape);
+    }, [shown]);
+
     return (
-        <div className="layer-controls">
-            {before}
-            <div className="layer-controls__group">
-                {LAYERS.map((layer) => (
-                    <LayerMenu
-                        key={layer.id}
-                        layer={layer}
-                        settings={layers[layer.id]}
-                        onChange={onChange}
-                        open={Boolean(openMenus[layer.id])}
-                        onToggle={onToggleMenu}
-                    />
-                ))}
+        <>
+            <button
+                type="button"
+                className="map-button layer-controls-toggle"
+                aria-label="Layers and filters"
+                aria-expanded={shown}
+                aria-controls="layer-controls"
+                onClick={() => setShown((prev) => !prev)}
+            >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={shown ? "M6 6l12 12M18 6L6 18" : "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"} />
+                </svg>
+            </button>
+            <div id="layer-controls" className={`layer-controls${shown ? " layer-controls--shown" : ""}`}>
+                {before}
+                <div className="layer-controls__group">
+                    {LAYERS.map((layer) => (
+                        <LayerMenu
+                            key={layer.id}
+                            layer={layer}
+                            settings={layers[layer.id]}
+                            onChange={onChange}
+                            open={Boolean(openMenus[layer.id])}
+                            onToggle={onToggleMenu}
+                        />
+                    ))}
+                </div>
+                {after}
             </div>
-            {after}
-        </div>
+        </>
     );
 }

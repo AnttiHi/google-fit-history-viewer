@@ -4,6 +4,7 @@ import { ScatterplotLayer, LineLayer} from "@deck.gl/layers";
 import {HeatmapLayer} from "@deck.gl/aggregation-layers";
 import { Map as MapboxMap } from "react-map-gl/mapbox";
 import "mapbox-gl/dist/mapbox-gl.css";
+import "./MapComponent.css";
 import AreaDetail from "./AreaDetail";
 import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
@@ -462,7 +463,7 @@ export default function MapComponent() {
     }, [highlighted, lineWidth]);
 
     return (
-        <div style={{ position: 'relative', width: '100%', height: '100vh' }}>
+        <div className="map-view">
             <DeckGL
                 ref={deckRef}
                 viewState={viewState}

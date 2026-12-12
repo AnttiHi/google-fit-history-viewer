@@ -117,3 +117,45 @@
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
+
+@media (pointer: coarse) {
+    .filter-links {
+        gap: 24px;
+    }
+
+    .filter-link {
+        min-height: 40px;
+        font-size: 14px;
+    }
+
+    .activity__row {
+        min-height: 36px;
+        font-size: 14px;
+    }
+
+    .activity__count {
+        font-size: 12px;
+    }
+
+    .activity__swatch {
+        position: relative;
+        width: 26px;
+        height: 26px;
+    }
+
+    .activity__swatch::after {
+        content: "";
+        position: absolute;
+        inset: -9px;
+    }
+
+    .color-wheel__disc {
+        width: 200px;
+        height: 200px;
+    }
+
+    .color-wheel__marker {
+        width: 20px;
+        height: 20px;
+    }
+}

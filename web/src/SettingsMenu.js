@@ -28,7 +28,7 @@ export default function SettingsMenu({ settings, onChange }) {
         <div className="settings" ref={rootRef}>
             <button
                 type="button"
-                className="settings__button"
+                className="map-button"
                 aria-label="Settings"
                 aria-expanded={open}
                 onClick={() => setOpen((prev) => !prev)}

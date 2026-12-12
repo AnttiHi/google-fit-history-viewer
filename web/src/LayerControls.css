@@ -215,3 +215,104 @@
         transition: none;
     }
 }
+
+.map-button.layer-controls-toggle {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1000;
+    display: none;
+}
+
+/* Phones: the controls open from a button, as a side panel when held sideways. */
+@media (max-width: 640px), (max-height: 500px) {
+    .map-button.layer-controls-toggle {
+        display: flex;
+    }
+
+    .layer-controls {
+        top: 62px;
+        bottom: 10px;
+        display: none;
+        gap: 10px;
+        box-sizing: border-box;
+        width: 280px;
+        max-height: none;
+        padding: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        background: rgba(18, 20, 26, 0.72);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+        overscroll-behavior: contain;
+    }
+
+    .layer-controls--shown {
+        display: flex;
+    }
+}
+
+/* Held upright they are a sheet at the bottom, leaving the map above it in view. */
+@media (max-width: 640px) and (orientation: portrait) {
+    .layer-controls {
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: auto;
+        max-height: 55vh;
+        max-height: 55dvh;
+        border-width: 1px 0 0;
+        border-radius: 12px 12px 0 0;
+    }
+}
+
+@media (pointer: coarse) {
+    .layer-menu__header {
+        padding-right: 12px;
+    }
+
+    .layer-menu__title {
+        min-height: 44px;
+    }
+
+    .layer-switch {
+        width: 40px;
+        height: 24px;
+    }
+
+    /* Reaches past the track, so it is easier to hit. */
+    .layer-switch input {
+        inset: -10px -8px;
+        width: calc(100% + 16px);
+        height: calc(100% + 20px);
+    }
+
+    .layer-switch__track {
+        border-radius: 12px;
+    }
+
+    .layer-switch__track::after {
+        width: 20px;
+        height: 20px;
+    }
+
+    .layer-switch input:checked + .layer-switch__track::after {
+        transform: translateX(16px);
+    }
+
+    .layer-control {
+        font-size: 14px;
+    }
+
+    .layer-control input[type="range"] {
+        height: 32px;
+    }
+
+    /* iOS zooms the page in on fields with smaller text. */
+    .layer-control select,
+    .layer-control input[type="date"] {
+        min-height: 40px;
+        font-size: 16px;
+    }
+}

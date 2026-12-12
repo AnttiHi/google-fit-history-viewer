@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LayerControls from './LayerControls';
 
@@ -34,7 +34,7 @@ test('lists the layers in order between the other menus', () => {
         />
     );
 
-    const names = screen.getAllByRole('button').map((button) => button.textContent.replace(/(Off|\d+%)$/, ""));
+    const names = screen.getAllByRole('button').filter((button) => button.textContent).map((button) => button.textContent.replace(/(Off|\d+%)$/, ""));
     expect(names).toEqual(['Dates', 'Map', 'Points', 'Lines', 'Heatmap', 'Activities']);
 });
 
@@ -64,4 +64,19 @@ test('expands only the menu that was clicked', () => {
 
     expect(screen.getByRole('button', { name: /Heatmap/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Lines/ })).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the button for small screens shows the controls until pressed again or Escape', () => {
+    render(<Controls />);
+    const button = screen.getByRole('button', { name: 'Layers and filters' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    userEvent.click(button);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
 });
