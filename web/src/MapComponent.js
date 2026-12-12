@@ -10,8 +10,10 @@ import LayerControls from './LayerControls';
 import { ActivityMenu, DateMenu } from "./FilterControls";
 import HoverTooltip from "./HoverTooltip";
 import LoadingDialog from "./LoadingDialog";
+import LocateButton from "./LocateButton";
 import LockedHighlight from "./LockedHighlight";
 import SettingsMenu from "./SettingsMenu";
+import useDeviceLocation from "./useDeviceLocation";
 import usePersistentState from "./usePersistentState";
 import { mergeAreaDetail } from "./utils/functions/areaDetail";
 import { defaultActivityColor, hexToRgb } from "./utils/functions/color";
@@ -37,9 +39,15 @@ const LOW_PERFORMANCE_MAX_POINTS = 200000;
 const AREA_MAX_POINTS = 200000;
 const AREA_IDLE = { status: "idle", count: null };
 // The API runs on the machine that served the page, which is not localhost when opened from a phone.
-const API_URL = `http://${window.location.hostname}:3001`;
+// A secure page cannot use the plain HTTP address, so the HTTPS server passes these on to the API.
+const API_URL = window.location.protocol === "https:"
+    ? `${window.location.origin}/api`
+    : `http://${window.location.hostname}:3001`;
 const HOVER_RADIUS_PIXELS = 10;
 const HIGHLIGHT_COLOR = [255, 255, 255];
+const LOCATION_COLOR = [59, 130, 246];
+// Centring on the location zooms in to at least this, but never out.
+const LOCATION_MIN_ZOOM = 14;
 const MAX_DISTANCE = 0.0005;
 const DEFAULT_DATE_RANGE = { from: "", to: "" };
 const NO_ENTRIES = {};
@@ -463,19 +471,57 @@ export default function MapComponent() {
         ];
     }, [highlighted, lineWidth]);
 
+    const deviceLocation = useDeviceLocation();
+    const locationLayers = useMemo(() => {
+        if (!deviceLocation) return [];
+
+        const shared = {
+            data: [deviceLocation],
+            getPosition: (d) => [d.longitude, d.latitude],
+        };
+
+        return [
+            new ScatterplotLayer({
+                ...shared,
+                id: "location-accuracy-layer",
+                getRadius: (d) => d.accuracy,
+                getFillColor: [...LOCATION_COLOR, 40],
+            }),
+            new ScatterplotLayer({
+                ...shared,
+                id: "location-layer",
+                getRadius: 7,
+                radiusUnits: "pixels",
+                getFillColor: LOCATION_COLOR,
+                stroked: true,
+                getLineColor: [255, 255, 255],
+                getLineWidth: 2,
+                lineWidthUnits: "pixels",
+            }),
+        ];
+    }, [deviceLocation]);
+
+    const moveView = (nextViewState) => {
+        setHover(null);
+        setViewState(nextViewState);
+        // The count was for the area before moving.
+        setAreaLoad((prev) => (prev.status === "tooMany" ? AREA_IDLE : prev));
+    };
+    const centreOnLocation = () => moveView((prev) => ({
+        ...prev,
+        longitude: deviceLocation.longitude,
+        latitude: deviceLocation.latitude,
+        zoom: Math.max(prev.zoom, LOCATION_MIN_ZOOM),
+    }));
+
     return (
         <div className="map-view">
             <DeckGL
                 ref={deckRef}
                 viewState={viewState}
                 controller={true}
-                layers={[lineLayer, scatterLayer, heatLayer, ...highlightLayers]}
-                onViewStateChange={({ viewState }) => {
-                    setHover(null);
-                    setViewState(viewState);
-                    // The count was for the area before moving.
-                    setAreaLoad((prev) => (prev.status === "tooMany" ? AREA_IDLE : prev));
-                }}
+                layers={[lineLayer, scatterLayer, heatLayer, ...highlightLayers, ...locationLayers]}
+                onViewStateChange={({ viewState }) => moveView(viewState)}
                 onHover={handleHover}
                 onClick={handleClick}
                 getCursor={({ isDragging }) => {
@@ -513,6 +559,7 @@ export default function MapComponent() {
                 )}
                 {lockedActivity && <LockedHighlight activity={lockedActivity} onTurnOff={() => setLockedActivity(null)} />}
             </div>
+            {deviceLocation && <LocateButton onClick={centreOnLocation} />}
             <SettingsMenu settings={settings} onChange={updateSettings} />
             <LayerControls
                 layers={layers}

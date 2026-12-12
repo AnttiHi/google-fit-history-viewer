@@ -9,9 +9,15 @@
 
 ## Opening on a phone
 
-Connect the phone to the same network as the computer running the containers and open `http://<computer's IP address>:3000`. If it does not load, check that the computer's firewall allows ports 3000 and 3001 on private networks.
+Connect the phone to the same network as the computer running the containers and open `https://<computer's IP address>:3443`. The browser warns about the certificate, since it is made on your computer and not by a known authority. Choose to continue to the page. If it does not load, check that the computer's firewall allows port 3443 on private networks.
 
-The API has no login, so anyone who can reach port 3001 can read your location history. Do not open these ports to the internet.
+The API has no login, so anyone who can reach port 3001 or 3443 can read your location history. Do not open these ports to the internet.
+
+## Your location
+
+If you allow the browser to use your location, the map shows it as a blue dot, with a circle for how accurate it is. The button next to the settings icon centres the map on it. The location stays in the browser and is not sent to the API or saved.
+
+Browsers only share the location with `http://localhost:3000` and the `https` address above, not with `http://<computer's IP address>:3000`.
 
 ## Supported files
 

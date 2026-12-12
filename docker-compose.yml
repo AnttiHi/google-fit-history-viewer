@@ -68,5 +68,19 @@ services:
       api:
         condition: service_started
 
+  https:
+    build:
+      context: ./https
+      dockerfile: Dockerfile
+    container_name: dev-https
+    ports:
+      - "3443:3443"
+    volumes:
+      - certs:/certs
+    depends_on:
+      web:
+        condition: service_started
+
 volumes:
+  certs:
   pgdata:

@@ -31,6 +31,14 @@
     outline-offset: 1px;
 }
 
+/* To the right of the settings button. */
+.map-button.locate-button {
+    position: absolute;
+    top: 10px;
+    left: 56px;
+    z-index: 1000;
+}
+
 .map-status {
     position: absolute;
     bottom: 34px;
@@ -62,5 +70,9 @@
     .map-button {
         width: 44px;
         height: 44px;
+    }
+
+    .map-button.locate-button {
+        left: 62px;
     }
 }
